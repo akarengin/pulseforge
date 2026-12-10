@@ -12,10 +12,10 @@ import com.akarengin.pulseforge.project.entity.ProjectRole;
 import com.akarengin.pulseforge.common.entity.User;
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.project.mapper.ProjectMembershipMapper;
 import com.akarengin.pulseforge.project.service.ProjectMembershipService;
-import com.akarengin.pulseforge.user.repository.UserRepository;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -45,7 +45,7 @@ class ProjectMembershipControllerTest {
     private JwtService jwtService;
 
     @MockitoBean
-    private UserRepository userRepository;
+    private JwtUserLookup jwtUserLookup;
 
     @MockitoBean
     private ApiKeyValidator apiKeyValidator;

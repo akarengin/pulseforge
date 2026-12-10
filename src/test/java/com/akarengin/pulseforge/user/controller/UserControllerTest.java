@@ -11,9 +11,9 @@ import com.akarengin.pulseforge.common.entity.User;
 import com.akarengin.pulseforge.common.exception.ResourceNotFoundException;
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.user.mapper.UserMapper;
-import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.akarengin.pulseforge.user.service.UserService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.UUID;
@@ -44,7 +44,7 @@ class UserControllerTest {
     private UserMapper userMapper;
 
     @MockitoBean
-    private UserRepository userRepository;
+    private JwtUserLookup jwtUserLookup;
 
     // Security filter dependencies
     @MockitoBean

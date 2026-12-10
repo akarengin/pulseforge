@@ -11,6 +11,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.ingestion.dto.EventRequest;
 import com.akarengin.pulseforge.ingestion.dto.EventResponse;
@@ -18,7 +19,6 @@ import com.akarengin.pulseforge.ingestion.entity.Event;
 import com.akarengin.pulseforge.ingestion.mapper.EventMapper;
 import com.akarengin.pulseforge.ingestion.service.EventPublisher;
 import com.akarengin.pulseforge.ingestion.service.EventQueryService;
-import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -57,7 +57,7 @@ class EventIngestionControllerTest {
     private JwtService jwtService;
 
     @MockitoBean
-    private UserRepository userRepository;
+    private JwtUserLookup jwtUserLookup;
 
     @MockitoBean
     private ApiKeyValidator apiKeyValidator;

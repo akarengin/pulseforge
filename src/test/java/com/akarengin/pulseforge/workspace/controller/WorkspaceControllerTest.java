@@ -24,8 +24,8 @@ import com.akarengin.pulseforge.workspace.entity.Workspace;
 import com.akarengin.pulseforge.workspace.service.WorkspaceService;
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
-import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
 @WebMvcTest(WorkspaceController.class)
@@ -46,7 +46,7 @@ class WorkspaceControllerTest {
     private JwtService jwtService;
 
     @MockitoBean
-    private UserRepository userRepository;
+    private JwtUserLookup jwtUserLookup;
 
     @MockitoBean
     private ApiKeyValidator apiKeyValidator;

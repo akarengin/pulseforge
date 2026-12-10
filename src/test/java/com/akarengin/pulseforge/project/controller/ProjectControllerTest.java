@@ -12,6 +12,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.project.dto.ProjectRequest;
 import com.akarengin.pulseforge.project.dto.ProjectResponse;
@@ -19,7 +20,6 @@ import com.akarengin.pulseforge.project.entity.Project;
 import com.akarengin.pulseforge.project.mapper.ProjectMapper;
 import com.akarengin.pulseforge.project.service.ProjectMembershipService;
 import com.akarengin.pulseforge.project.service.ProjectService;
-import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -58,7 +58,7 @@ class ProjectControllerTest {
     private JwtService jwtService;
 
     @MockitoBean
-    private UserRepository userRepository;
+    private JwtUserLookup jwtUserLookup;
 
     @MockitoBean
     private ApiKeyValidator apiKeyValidator;

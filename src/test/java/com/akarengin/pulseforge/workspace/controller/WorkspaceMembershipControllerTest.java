@@ -10,8 +10,8 @@ import com.akarengin.pulseforge.workspace.dto.WorkspaceMembershipRequest;
 import com.akarengin.pulseforge.common.entity.User;
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
-import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
 import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
 import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
@@ -51,7 +51,7 @@ class WorkspaceMembershipControllerTest {
     private JwtService jwtService;
 
     @MockitoBean
-    private UserRepository userRepository;
+    private JwtUserLookup jwtUserLookup;
 
     @MockitoBean
     private ApiKeyValidator apiKeyValidator;
