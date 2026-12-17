@@ -1,6 +1,7 @@
 package com.akarengin.pulseforge.workspace.repository;
 
 import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
+import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
 import java.util.Optional;
 import java.util.List;
 import java.util.UUID;
@@ -15,5 +16,7 @@ public interface WorkspaceMembershipRepository extends JpaRepository<WorkspaceMe
     List<WorkspaceMembership> findByWorkspace_Id(UUID workspaceId);
 
     Optional<WorkspaceMembership> findByWorkspace_IdAndUser_Id(UUID workspaceId, UUID userId);
+
+    long countByWorkspace_IdAndRole(UUID workspaceId, WorkspaceRole role);
 
 }

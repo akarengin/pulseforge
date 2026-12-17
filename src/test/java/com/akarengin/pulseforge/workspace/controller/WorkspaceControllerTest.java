@@ -26,7 +26,9 @@ import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
 import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
+import com.akarengin.pulseforge.common.security.UserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 
 @WebMvcTest(WorkspaceController.class)
 @ActiveProfiles("test")
@@ -57,6 +59,7 @@ class WorkspaceControllerTest {
     @Test
     void createWorkspace_returns201AndBody_andSetsLocation() throws Exception {
         var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        var ownerId = UUID.fromString("00000000-0000-0000-0000-000000000002");
         var created = Workspace.builder()
             .id(workspaceId)
             .name("acme")
@@ -64,13 +67,15 @@ class WorkspaceControllerTest {
             .updatedAt(Instant.parse("2026-01-01T00:00:00Z"))
             .build();
 
-        when(workspaceService.createWorkspace("acme")).thenReturn(created);
+        var principal = new UserPrincipal(ownerId, "owner@example.com");
+        when(workspaceService.createWorkspace("acme", ownerId)).thenReturn(created);
 
         var request = new WorkspaceRequestDTO("acme");
 
         mockMvc.perform(
                 post("/api/workspaces")
                     .contentType(MediaType.APPLICATION_JSON)
+                    .principal(new UsernamePasswordAuthenticationToken(principal, null))
                     .content(objectMapper.writeValueAsString(request))
             )
             .andExpect(status().isCreated())
