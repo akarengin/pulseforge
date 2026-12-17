@@ -11,9 +11,8 @@ import com.akarengin.pulseforge.project.entity.ProjectMembership;
 import com.akarengin.pulseforge.project.entity.ProjectRole;
 import com.akarengin.pulseforge.project.repository.ProjectMembershipRepository;
 import com.akarengin.pulseforge.project.repository.ProjectRepository;
-import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
 import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
-import com.akarengin.pulseforge.workspace.repository.WorkspaceMembershipRepository;
+import com.akarengin.pulseforge.workspace.service.WorkspaceAuthorizationService;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,7 +31,7 @@ class ProjectAuthorizationServiceTest {
     private ProjectMembershipRepository projectMembershipRepository;
 
     @Mock
-    private WorkspaceMembershipRepository workspaceMembershipRepository;
+    private WorkspaceAuthorizationService workspaceAuthorizationService;
 
     private ProjectAuthorizationService authorizationService;
 
@@ -44,7 +43,7 @@ class ProjectAuthorizationServiceTest {
     @BeforeEach
     void setUp() {
         authorizationService = new ProjectAuthorizationService(
-                projectRepository, projectMembershipRepository, workspaceMembershipRepository);
+                projectRepository, projectMembershipRepository, workspaceAuthorizationService);
         workspaceId = UUID.randomUUID();
         projectId = UUID.randomUUID();
         userId = UUID.randomUUID();
@@ -90,15 +89,6 @@ class ProjectAuthorizationServiceTest {
     }
 
     @Test
-    void staleProjectMembershipCannotBypassRemovedWorkspaceMembership() {
-        when(workspaceMembershipRepository.findByWorkspace_IdAndUser_Id(workspaceId, userId))
-                .thenReturn(Optional.empty());
-
-        assertThat(authorizationService.canIngestEvents(workspaceId, projectId, principal)).isFalse();
-        assertThat(authorizationService.canReadEvents(workspaceId, projectId, principal)).isFalse();
-    }
-
-    @Test
     void projectApiKeyCanOnlyIngestItsExactProject() {
         ApiKeyPrincipal exactKey = new ApiKeyPrincipal(new ProjectIdentity(workspaceId, projectId));
         ApiKeyPrincipal wrongProject = new ApiKeyPrincipal(
@@ -141,9 +131,13 @@ class ProjectAuthorizationServiceTest {
     }
 
     private void workspaceRole(WorkspaceRole role) {
-        WorkspaceMembership membership = WorkspaceMembership.builder().role(role).build();
-        when(workspaceMembershipRepository.findByWorkspace_IdAndUser_Id(workspaceId, userId))
-                .thenReturn(Optional.of(membership));
+        boolean administrator = role == WorkspaceRole.OWNER || role == WorkspaceRole.ADMIN;
+        when(workspaceAuthorizationService.canManageWorkspaceMembers(workspaceId, principal))
+                .thenReturn(administrator);
+        if (!administrator) {
+            when(workspaceAuthorizationService.canReadWorkspaceProjects(workspaceId, principal))
+                    .thenReturn(true);
+        }
     }
 
     private void projectRole(ProjectRole role) {

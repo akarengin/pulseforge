@@ -1,6 +1,6 @@
-package com.akarengin.pulseforge.workspace.repository;
+package com.akarengin.pulseforge.project.repository;
 
-import com.akarengin.pulseforge.workspace.entity.ApiKey;
+import com.akarengin.pulseforge.project.entity.ApiKey;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 

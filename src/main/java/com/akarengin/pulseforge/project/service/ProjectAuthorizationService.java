@@ -6,8 +6,7 @@ import com.akarengin.pulseforge.project.entity.ProjectRole;
 import com.akarengin.pulseforge.project.repository.ProjectMembershipRepository;
 import com.akarengin.pulseforge.project.repository.ProjectRepository;
 import com.akarengin.pulseforge.common.security.ApiKeyPrincipal;
-import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
-import com.akarengin.pulseforge.workspace.repository.WorkspaceMembershipRepository;
+import com.akarengin.pulseforge.workspace.service.WorkspaceAuthorizationService;
 import org.springframework.stereotype.Service;
 
 import java.util.Optional;
@@ -24,14 +23,14 @@ public class ProjectAuthorizationService {
 
     private final ProjectRepository projectRepository;
     private final ProjectMembershipRepository projectMembershipRepository;
-    private final WorkspaceMembershipRepository workspaceMembershipRepository;
+    private final WorkspaceAuthorizationService workspaceAuthorizationService;
 
     public ProjectAuthorizationService(ProjectRepository projectRepository,
                                        ProjectMembershipRepository projectMembershipRepository,
-                                       WorkspaceMembershipRepository workspaceMembershipRepository) {
+                                       WorkspaceAuthorizationService workspaceAuthorizationService) {
         this.projectRepository = projectRepository;
         this.projectMembershipRepository = projectMembershipRepository;
-        this.workspaceMembershipRepository = workspaceMembershipRepository;
+        this.workspaceAuthorizationService = workspaceAuthorizationService;
     }
 
     public boolean canCreateProject(UUID workspaceId, Object principal) {
@@ -50,7 +49,8 @@ public class ProjectAuthorizationService {
         }
 
         return currentUserId(principal)
-                .filter(userId -> hasWorkspaceMembership(workspaceId, userId))
+                .filter(userId -> workspaceAuthorizationService
+                        .canReadWorkspaceProjects(workspaceId, principal))
                 .flatMap(userId -> projectMembershipRepository
                         .findByProject_IdAndUser_Id(projectId, userId))
                 .isPresent();
@@ -153,7 +153,8 @@ public class ProjectAuthorizationService {
         }
 
         return currentUserId(principal)
-                .filter(userId -> hasWorkspaceMembership(workspaceId, userId))
+                .filter(userId -> workspaceAuthorizationService
+                        .canReadWorkspaceProjects(workspaceId, principal))
                 .flatMap(userId -> projectMembershipRepository
                         .findByProject_IdAndUser_Id(projectId, userId))
                 .map(membership -> membership.getRole() == ProjectRole.MANAGER
@@ -167,21 +168,13 @@ public class ProjectAuthorizationService {
     }
 
     private boolean isWorkspaceAdministrator(UUID workspaceId, Object principal) {
-        return currentUserId(principal)
-                .flatMap(userId -> workspaceMembershipRepository
-                        .findByWorkspace_IdAndUser_Id(workspaceId, userId))
-                .map(membership -> membership.getRole() == WorkspaceRole.OWNER
-                        || membership.getRole() == WorkspaceRole.ADMIN)
-                .orElse(false);
-    }
-
-    private boolean hasWorkspaceMembership(UUID workspaceId, UUID userId) {
-        return workspaceMembershipRepository.findByWorkspace_IdAndUser_Id(workspaceId, userId).isPresent();
+        return workspaceAuthorizationService.canManageWorkspaceMembers(workspaceId, principal);
     }
 
     private boolean hasProjectRole(UUID workspaceId, UUID projectId, Object principal, ProjectRole role) {
         return currentUserId(principal)
-                .filter(userId -> hasWorkspaceMembership(workspaceId, userId))
+                .filter(userId -> workspaceAuthorizationService
+                        .canReadWorkspaceProjects(workspaceId, principal))
                 .flatMap(userId -> projectMembershipRepository
                         .findByProject_IdAndUser_Id(projectId, userId))
                 .map(membership -> membership.getRole() == role)

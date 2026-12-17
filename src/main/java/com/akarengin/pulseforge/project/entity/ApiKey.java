@@ -1,6 +1,5 @@
-package com.akarengin.pulseforge.workspace.entity;
+package com.akarengin.pulseforge.project.entity;
 
-import com.akarengin.pulseforge.project.entity.Project;
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
 import lombok.Builder;

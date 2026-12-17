@@ -16,7 +16,7 @@ import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceMembershipRepository;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceRepository;
-import com.akarengin.pulseforge.workspace.service.ApiKeyService;
+import com.akarengin.pulseforge.project.service.ApiKeyService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;

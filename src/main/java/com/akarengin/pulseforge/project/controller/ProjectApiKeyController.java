@@ -1,6 +1,6 @@
 package com.akarengin.pulseforge.project.controller;
 
-import com.akarengin.pulseforge.workspace.service.ApiKeyService;
+import com.akarengin.pulseforge.project.service.ApiKeyService;
 import java.util.Map;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;

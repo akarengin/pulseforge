@@ -102,6 +102,8 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
                 .passwordHash(encoder.encode("pass"))
                 .build());
         Workspace ws = workspaceRepository.save(Workspace.builder().name("WS-jwt-1").build());
+        workspaceMembershipRepository.save(WorkspaceMembership.builder()
+                .workspace(ws).user(user).role(WorkspaceRole.MEMBER).build());
         Project project = projectRepository.save(Project.builder().workspace(ws).name("P-jwt-1").build());
         projectMembershipRepository.save(ProjectMembership.builder()
                 .project(project).user(user).role(ProjectRole.VIEWER).build());

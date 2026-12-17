@@ -1,9 +1,11 @@
 package com.akarengin.pulseforge.workspace.controller;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import static org.mockito.Mockito.when;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -29,6 +31,7 @@ import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.common.security.UserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 @WebMvcTest(WorkspaceController.class)
 @ActiveProfiles("test")
@@ -56,6 +59,11 @@ class WorkspaceControllerTest {
     @MockitoBean
     private SecurityErrorWriter securityErrorWriter;
 
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
+
     @Test
     void createWorkspace_returns201AndBody_andSetsLocation() throws Exception {
         var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
@@ -71,11 +79,12 @@ class WorkspaceControllerTest {
         when(workspaceService.createWorkspace("acme", ownerId)).thenReturn(created);
 
         var request = new WorkspaceRequestDTO("acme");
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of()));
 
         mockMvc.perform(
                 post("/api/workspaces")
                     .contentType(MediaType.APPLICATION_JSON)
-                    .principal(new UsernamePasswordAuthenticationToken(principal, null))
                     .content(objectMapper.writeValueAsString(request))
             )
             .andExpect(status().isCreated())

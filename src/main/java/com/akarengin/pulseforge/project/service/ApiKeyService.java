@@ -1,4 +1,4 @@
-package com.akarengin.pulseforge.workspace.service;
+package com.akarengin.pulseforge.project.service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -13,10 +13,10 @@ import org.springframework.transaction.annotation.Transactional;
 import com.akarengin.pulseforge.common.exception.ResourceNotFoundException;
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.ProjectIdentity;
+import com.akarengin.pulseforge.project.entity.ApiKey;
 import com.akarengin.pulseforge.project.entity.Project;
+import com.akarengin.pulseforge.project.repository.ApiKeyRepository;
 import com.akarengin.pulseforge.project.repository.ProjectRepository;
-import com.akarengin.pulseforge.workspace.entity.ApiKey;
-import com.akarengin.pulseforge.workspace.repository.ApiKeyRepository;
 
 import lombok.RequiredArgsConstructor;
 

@@ -1,6 +1,6 @@
-package com.akarengin.pulseforge.workspace.controller;
+package com.akarengin.pulseforge.project.controller;
 
-import com.akarengin.pulseforge.workspace.service.ApiKeyService;
+import com.akarengin.pulseforge.project.service.ApiKeyService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ResponseEntity;
