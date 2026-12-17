@@ -251,7 +251,7 @@ sequenceDiagram
     
     Ctrl->>Auth: canReadEvents(wid, pid, principal)
     Auth->>Auth: Check current workspace and project membership
-    Auth->>Ctrl: Allow read; API-key principals are denied
+    Auth->>Ctrl: Allow read, API-key principals are denied
     Ctrl->>Svc: getEventsByWorkspaceAndProject(wid, pid)
     Svc->>Repo: findByWorkspace_IdAndProject_Id(wid, pid)
     Repo->>DB: SELECT * FROM events WHERE workspace_id=? AND project_id=?
