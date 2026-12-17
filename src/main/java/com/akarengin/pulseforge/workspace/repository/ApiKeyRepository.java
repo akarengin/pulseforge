@@ -11,4 +11,6 @@ import java.util.UUID;
 public interface ApiKeyRepository extends JpaRepository<ApiKey, UUID> {
 
     Optional<ApiKey> findByKeyHash(String keyHash);
+
+    Optional<ApiKey> findByIdAndProject_Id(UUID id, UUID projectId);
 }

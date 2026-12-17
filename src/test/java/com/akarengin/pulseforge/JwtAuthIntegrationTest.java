@@ -26,6 +26,9 @@ import com.akarengin.pulseforge.user.dto.auth.LoginRequest;
 import com.akarengin.pulseforge.user.dto.auth.LoginResponse;
 import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
+import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
+import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
+import com.akarengin.pulseforge.workspace.repository.WorkspaceMembershipRepository;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceRepository;
 
 public class JwtAuthIntegrationTest extends IntegrationTestBase{
@@ -40,6 +43,9 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
     private WorkspaceRepository workspaceRepository;
 
     @Autowired
+    private WorkspaceMembershipRepository workspaceMembershipRepository;
+
+    @Autowired
     private ProjectRepository projectRepository;
 
     @Autowired
@@ -51,6 +57,7 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
     void cleanup() {
         projectMembershipRepository.deleteAll();
         projectRepository.deleteAll();
+        workspaceMembershipRepository.deleteAll();
         workspaceRepository.deleteAll();
         userRepository.deleteAll();
     }
@@ -58,7 +65,7 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
     @Test
     void login_validCredentials_returnsToken() {
         // Arrange: create a user with a known password
-        User user = userRepository.save(User.builder()
+        userRepository.save(User.builder()
                 .email("alice@example.com")
                 .passwordHash(encoder.encode("password123"))
                 .build());
@@ -110,7 +117,7 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
 
     @Test
     void getProject_withValidToken_nonMember_returns403() {
-        User user = userRepository.save(User.builder()
+        userRepository.save(User.builder()
                 .email("dave@example.com")
                 .passwordHash(encoder.encode("pass"))
                 .build());
@@ -136,33 +143,43 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
     }
 
     @Test
-    void apiKeyEndpoint_rejectsJwtToken() {
-        // Ingestion endpoint requires X-API-Key, not Bearer token
+    void jwtProjectManagerCanIngestEvent() {
         User user = userRepository.save(User.builder()
                 .email("eve@example.com")
                 .passwordHash(encoder.encode("pass"))
                 .build());
         Workspace ws = workspaceRepository.save(Workspace.builder().name("WS-jwt-4").build());
         Project project = projectRepository.save(Project.builder().workspace(ws).name("P-jwt-4").build());
+        workspaceMembershipRepository.save(WorkspaceMembership.builder()
+                .workspace(ws).user(user).role(WorkspaceRole.MEMBER).build());
+        projectMembershipRepository.save(ProjectMembership.builder()
+                .project(project).user(user).role(ProjectRole.MANAGER).build());
 
         String token = login("eve@example.com", "pass");
 
-        HttpHeaders headers = new HttpHeaders();
-        headers.setBearerAuth(token);
-        headers.setContentType(MediaType.APPLICATION_JSON);
-        String body = """
-            {
-            "type":"ev",
-            "payload":{"k":"v"},
-            "idempotencyKey":"k1"
-            }
-            """;
-        String url = "/api/workspaces/" + ws.getId() + "/projects/" + project.getId() + "/events";
-        ResponseEntity<Void> response = restTemplate.postForEntity(
-                url, new HttpEntity<>(body, headers), Void.class);
+        ResponseEntity<Void> response = postEvent(ws.getId(), project.getId(), token, "manager-event");
 
-        // JWT is not a valid API key — should be 401
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+    }
+
+    @Test
+    void jwtProjectViewerCannotIngestEvent() {
+        User user = userRepository.save(User.builder()
+                .email("frank@example.com")
+                .passwordHash(encoder.encode("pass"))
+                .build());
+        Workspace ws = workspaceRepository.save(Workspace.builder().name("WS-jwt-5").build());
+        Project project = projectRepository.save(Project.builder().workspace(ws).name("P-jwt-5").build());
+        workspaceMembershipRepository.save(WorkspaceMembership.builder()
+                .workspace(ws).user(user).role(WorkspaceRole.MEMBER).build());
+        projectMembershipRepository.save(ProjectMembership.builder()
+                .project(project).user(user).role(ProjectRole.VIEWER).build());
+
+        String token = login("frank@example.com", "pass");
+
+        ResponseEntity<Void> response = postEvent(ws.getId(), project.getId(), token, "viewer-event");
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
     }
 
     private String login(String email, String password) {
@@ -178,5 +195,20 @@ public class JwtAuthIntegrationTest extends IntegrationTestBase{
         headers.setBearerAuth(token);
         String url = "/api/workspaces/" + workspaceId + "/projects/" + projectId;
         return restTemplate.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), Void.class);
+    }
+
+    private ResponseEntity<Void> postEvent(UUID workspaceId, UUID projectId, String token, String idempotencyKey) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(token);
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        String body = """
+            {
+              "type":"ev",
+              "payload":{"k":"v"},
+              "idempotencyKey":"%s"
+            }
+            """.formatted(idempotencyKey);
+        String url = "/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events";
+        return restTemplate.postForEntity(url, new HttpEntity<>(body, headers), Void.class);
     }
 }

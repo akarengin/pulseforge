@@ -76,6 +76,16 @@ public class ProjectMembershipService {
     }
 
     @Transactional
+    public ProjectMembership updateUserRole(UUID workspaceId, UUID projectId, UUID userId, ProjectRole newRole) {
+        projectService.getProject(workspaceId, projectId);
+        ProjectMembership membership = projectMembershipRepository.findByProject_IdAndUser_Id(projectId, userId)
+            .orElseThrow(() -> new ResourceNotFoundException(
+                "User " + userId + " is not a member of project " + projectId));
+        membership.setRole(newRole);
+        return projectMembershipRepository.save(membership);
+    }
+
+    @Transactional
     public void removeUserFromProject(UUID workspaceId, UUID projectId, UUID userId) {
         projectService.getProject(workspaceId, projectId);
         

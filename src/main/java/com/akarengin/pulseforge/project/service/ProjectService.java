@@ -4,6 +4,8 @@ import com.akarengin.pulseforge.project.entity.Project;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
 import com.akarengin.pulseforge.common.exception.ResourceNotFoundException;
 import com.akarengin.pulseforge.project.repository.ProjectRepository;
+import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
+import com.akarengin.pulseforge.workspace.service.WorkspaceMembershipService;
 import com.akarengin.pulseforge.workspace.service.WorkspaceService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -20,6 +22,7 @@ public class ProjectService {
 
     private final ProjectRepository projectRepository;
     private final WorkspaceService workspaceService;
+    private final WorkspaceMembershipService workspaceMembershipService;
 
     @Transactional
     public Project createProject(UUID workspaceId, String name) {
@@ -41,6 +44,14 @@ public class ProjectService {
 
     public List<Project> getProjectsByWorkspace(UUID workspaceId) {
         return projectRepository.findByWorkspace_Id(workspaceId);
+    }
+
+    /** Returns all projects to workspace administrators, or only assignments to members. */
+    public List<Project> getProjectsVisibleTo(UUID workspaceId, UUID userId) {
+        return workspaceMembershipService.getUserRole(workspaceId, userId)
+                .filter(role -> role == WorkspaceRole.OWNER || role == WorkspaceRole.ADMIN)
+                .map(role -> projectRepository.findByWorkspace_Id(workspaceId))
+                .orElseGet(() -> projectRepository.findAssignedToUser(workspaceId, userId));
     }
 
     public Project getProject(UUID workspaceId, UUID projectId) {

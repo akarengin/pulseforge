@@ -4,9 +4,11 @@ import java.util.UUID;
 
 /**
  * Principal stored in SecurityContextHolder after API key authentication.
- * Contains the resolved workspace identity for the authenticated request.
+ * Contains the resolved project identity for the authenticated request.
  */
-public record ApiKeyPrincipal(WorkspaceIdentity workspaceIdentity) {
+public record ApiKeyPrincipal(ProjectIdentity projectIdentity) {
 
-    public UUID getWorkspaceId() { return workspaceIdentity.workspaceId(); }
+    public UUID getWorkspaceId() { return projectIdentity.workspaceId(); }
+
+    public UUID getProjectId() { return projectIdentity.projectId(); }
 }

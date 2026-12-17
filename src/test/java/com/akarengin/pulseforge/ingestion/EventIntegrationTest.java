@@ -83,7 +83,7 @@ public class EventIntegrationTest extends IntegrationTestBase {
     void happyPath_endToEnd() {
         Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-happy").build());
         Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-happy").build());
-        String apiKey = apiKeyService.generateApiKey(workspace.getId());
+        String apiKey = apiKeyService.generateApiKey(workspace.getId(), project.getId());
 
         EventRequest request = new EventRequest("purchase", Map.of("amount", 49.99), "idem-happy-1");
         ResponseEntity<Void> response = postEvent(workspace.getId(), project.getId(), apiKey, request);
@@ -106,7 +106,7 @@ public class EventIntegrationTest extends IntegrationTestBase {
     void clientRetryDedup_redisPath() {
         Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-retry").build());
         Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-retry").build());
-        String apiKey = apiKeyService.generateApiKey(workspace.getId());
+        String apiKey = apiKeyService.generateApiKey(workspace.getId(), project.getId());
         String idempotencyKey = "idem-retry-" + UUID.randomUUID();
 
         EventRequest request = new EventRequest("click", Map.of("btn", "submit"), idempotencyKey);
@@ -152,7 +152,7 @@ public class EventIntegrationTest extends IntegrationTestBase {
     void redisFailOpen() {
         Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-failopen").build());
         Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-failopen").build());
-        String apiKey = apiKeyService.generateApiKey(workspace.getId());
+        String apiKey = apiKeyService.generateApiKey(workspace.getId(), project.getId());
         String idempotencyKey = "idem-failopen-" + UUID.randomUUID();
 
         redis.stop();
@@ -175,8 +175,8 @@ public class EventIntegrationTest extends IntegrationTestBase {
         Workspace wsB = workspaceRepository.save(Workspace.builder().name("WS-B").build());
         Project projectA = projectRepository.save(Project.builder().workspace(wsA).name("P-A").build());
         Project projectB = projectRepository.save(Project.builder().workspace(wsB).name("P-B").build());
-        String keyA = apiKeyService.generateApiKey(wsA.getId());
-        String keyB = apiKeyService.generateApiKey(wsB.getId());
+        String keyA = apiKeyService.generateApiKey(wsA.getId(), projectA.getId());
+        String keyB = apiKeyService.generateApiKey(wsB.getId(), projectB.getId());
 
         postEvent(wsA.getId(), projectA.getId(), keyA, new EventRequest("ev", Map.of("t", "a"), "idem-iso-a"));
         postEvent(wsB.getId(), projectB.getId(), keyB, new EventRequest("ev", Map.of("t", "b"), "idem-iso-b"));
@@ -200,7 +200,8 @@ public class EventIntegrationTest extends IntegrationTestBase {
         Workspace wsA = workspaceRepository.save(Workspace.builder().name("WS-auth").build());
         Workspace wsB = workspaceRepository.save(Workspace.builder().name("WS-auth-B").build());
         Project project = projectRepository.save(Project.builder().workspace(wsA).name("P-auth").build());
-        String keyB = apiKeyService.generateApiKey(wsB.getId());
+        Project projectB = projectRepository.save(Project.builder().workspace(wsB).name("P-auth-B").build());
+        String keyB = apiKeyService.generateApiKey(wsB.getId(), projectB.getId());
 
         EventRequest request = new EventRequest("ev", Map.of("k", "v"), "idem-auth-1");
         String url = "/api/workspaces/" + wsA.getId() + "/projects/" + project.getId() + "/events";
