@@ -1,4 +1,4 @@
-package com.akarengin.pulseforge.workspace.entity;
+package com.akarengin.pulseforge.project.entity;
 
 import jakarta.persistence.*;
 import lombok.AllArgsConstructor;
@@ -20,8 +20,8 @@ public class ApiKey {
     private UUID id;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "workspace_id", nullable = false)
-    private Workspace workspace;
+    @JoinColumn(name = "project_id", nullable = false)
+    private Project project;
 
     @Column(name = "key_hash", nullable = false, unique = true)
     private String keyHash;

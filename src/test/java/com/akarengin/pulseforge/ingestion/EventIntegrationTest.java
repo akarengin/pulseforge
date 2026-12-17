@@ -8,27 +8,20 @@ import com.akarengin.pulseforge.IntegrationTestBase;
 import com.akarengin.pulseforge.ingestion.dto.EventRequest;
 import com.akarengin.pulseforge.ingestion.entity.Event;
 import com.akarengin.pulseforge.ingestion.repository.EventRepository;
+import com.akarengin.pulseforge.ingestion.service.EventPersistenceService;
 import com.akarengin.pulseforge.project.entity.Project;
-import com.akarengin.pulseforge.project.entity.ProjectMembership;
-import com.akarengin.pulseforge.project.entity.ProjectRole;
 import com.akarengin.pulseforge.project.repository.ProjectMembershipRepository;
 import com.akarengin.pulseforge.project.repository.ProjectRepository;
-import com.akarengin.pulseforge.common.entity.User;
 import com.akarengin.pulseforge.user.repository.UserRepository;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
-import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
-import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
-import com.akarengin.pulseforge.workspace.repository.ApiKeyRepository;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceMembershipRepository;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceRepository;
-import com.akarengin.pulseforge.ingestion.service.EventPersistenceService;
-import com.akarengin.pulseforge.workspace.service.ApiKeyService;
+import com.akarengin.pulseforge.project.service.ApiKeyService;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.MethodOrderer;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -68,9 +61,6 @@ public class EventIntegrationTest extends IntegrationTestBase {
     private UserRepository userRepository;
 
     @Autowired
-    private ApiKeyRepository apiKeyRepository;
-
-    @Autowired
     private ApiKeyService apiKeyService;
 
     @Autowired
@@ -93,7 +83,7 @@ public class EventIntegrationTest extends IntegrationTestBase {
     void happyPath_endToEnd() {
         Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-happy").build());
         Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-happy").build());
-        String apiKey = apiKeyService.generateApiKey(workspace.getId());
+        String apiKey = apiKeyService.generateApiKey(workspace.getId(), project.getId());
 
         EventRequest request = new EventRequest("purchase", Map.of("amount", 49.99), "idem-happy-1");
         ResponseEntity<Void> response = postEvent(workspace.getId(), project.getId(), apiKey, request);
@@ -116,7 +106,7 @@ public class EventIntegrationTest extends IntegrationTestBase {
     void clientRetryDedup_redisPath() {
         Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-retry").build());
         Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-retry").build());
-        String apiKey = apiKeyService.generateApiKey(workspace.getId());
+        String apiKey = apiKeyService.generateApiKey(workspace.getId(), project.getId());
         String idempotencyKey = "idem-retry-" + UUID.randomUUID();
 
         EventRequest request = new EventRequest("click", Map.of("btn", "submit"), idempotencyKey);
@@ -162,7 +152,7 @@ public class EventIntegrationTest extends IntegrationTestBase {
     void redisFailOpen() {
         Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-failopen").build());
         Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-failopen").build());
-        String apiKey = apiKeyService.generateApiKey(workspace.getId());
+        String apiKey = apiKeyService.generateApiKey(workspace.getId(), project.getId());
         String idempotencyKey = "idem-failopen-" + UUID.randomUUID();
 
         redis.stop();
@@ -185,8 +175,8 @@ public class EventIntegrationTest extends IntegrationTestBase {
         Workspace wsB = workspaceRepository.save(Workspace.builder().name("WS-B").build());
         Project projectA = projectRepository.save(Project.builder().workspace(wsA).name("P-A").build());
         Project projectB = projectRepository.save(Project.builder().workspace(wsB).name("P-B").build());
-        String keyA = apiKeyService.generateApiKey(wsA.getId());
-        String keyB = apiKeyService.generateApiKey(wsB.getId());
+        String keyA = apiKeyService.generateApiKey(wsA.getId(), projectA.getId());
+        String keyB = apiKeyService.generateApiKey(wsB.getId(), projectB.getId());
 
         postEvent(wsA.getId(), projectA.getId(), keyA, new EventRequest("ev", Map.of("t", "a"), "idem-iso-a"));
         postEvent(wsB.getId(), projectB.getId(), keyB, new EventRequest("ev", Map.of("t", "b"), "idem-iso-b"));
@@ -210,7 +200,8 @@ public class EventIntegrationTest extends IntegrationTestBase {
         Workspace wsA = workspaceRepository.save(Workspace.builder().name("WS-auth").build());
         Workspace wsB = workspaceRepository.save(Workspace.builder().name("WS-auth-B").build());
         Project project = projectRepository.save(Project.builder().workspace(wsA).name("P-auth").build());
-        String keyB = apiKeyService.generateApiKey(wsB.getId());
+        Project projectB = projectRepository.save(Project.builder().workspace(wsB).name("P-auth-B").build());
+        String keyB = apiKeyService.generateApiKey(wsB.getId(), projectB.getId());
 
         EventRequest request = new EventRequest("ev", Map.of("k", "v"), "idem-auth-1");
         String url = "/api/workspaces/" + wsA.getId() + "/projects/" + project.getId() + "/events";
@@ -228,24 +219,6 @@ public class EventIntegrationTest extends IntegrationTestBase {
         // Valid key but wrong workspace → 403
         ResponseEntity<Void> wrongWorkspace = postEvent(wsA.getId(), project.getId(), keyB, request);
         assertThat(wrongWorkspace.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
-    }
-
-    @Test @Order(7)
-    @Disabled("Enable after JWT auth is implemented — project membership enforcement requires userId from JWT principal")
-    void projectAccessEnforcement() {
-        Workspace workspace = workspaceRepository.save(Workspace.builder().name("WS-access").build());
-        Project project = projectRepository.save(Project.builder().workspace(workspace).name("P-access").build());
-
-        User member = userRepository.save(User.builder().email("member@test.com").passwordHash("hash").build());
-        User nonMember = userRepository.save(User.builder().email("nonmember@test.com").passwordHash("hash").build());
-
-        workspaceMembershipRepository.save(WorkspaceMembership.builder().workspace(workspace).user(member).role(WorkspaceRole.MEMBER).build());
-        workspaceMembershipRepository.save(WorkspaceMembership.builder().workspace(workspace).user(nonMember).role(WorkspaceRole.MEMBER).build());
-
-        projectMembershipRepository.save(ProjectMembership.builder().project(project).user(member).role(ProjectRole.CONTRIBUTOR).build());
-        // nonMember has workspace membership but NO project membership
-
-        // TODO: POST with member JWT → 202; POST with nonMember JWT → 403
     }
 
     private ResponseEntity<Void> postEvent(UUID workspaceId, UUID projectId, String apiKey, EventRequest request) {

@@ -2,10 +2,13 @@ package com.akarengin.pulseforge.workspace.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.akarengin.pulseforge.workspace.entity.Workspace;
+import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
+import com.akarengin.pulseforge.workspace.entity.WorkspaceRole;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceRepository;
 import java.util.Optional;
 import java.util.UUID;
@@ -23,6 +26,9 @@ class WorkspaceServiceTest {
     @Mock
     private WorkspaceRepository workspaceRepository;
 
+    @Mock
+    private WorkspaceMembershipService workspaceMembershipService;
+
     @InjectMocks
     private WorkspaceService workspaceService;
 
@@ -32,8 +38,12 @@ class WorkspaceServiceTest {
     @Test
     void createWorkspace_buildsAndSavesWorkspace() {
         when(workspaceRepository.save(any(Workspace.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        UUID ownerUserId = UUID.randomUUID();
+        WorkspaceMembership ownerMembership = WorkspaceMembership.builder().role(WorkspaceRole.OWNER).build();
+        when(workspaceMembershipService.addInitialOwner(any(Workspace.class), eq(ownerUserId)))
+                .thenReturn(ownerMembership);
 
-        Workspace result = workspaceService.createWorkspace("acme");
+        Workspace result = workspaceService.createWorkspace("acme", ownerUserId);
 
         verify(workspaceRepository).save(workspaceCaptor.capture());
         Workspace saved = workspaceCaptor.getValue();

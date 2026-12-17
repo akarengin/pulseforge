@@ -21,6 +21,7 @@ import com.akarengin.pulseforge.ingestion.service.EventQueryService;
 
 import jakarta.validation.Valid;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.prepost.PreAuthorize;
 import lombok.RequiredArgsConstructor;
 
 @RestController
@@ -33,6 +34,7 @@ public class EventIngestionController {
     private final EventPublisher eventPublisher;
 
     @PostMapping
+    @PreAuthorize("@projectAuthorizationService.canIngestEvents(#workspaceId, #projectId, principal)")
     public ResponseEntity<EventResponse> createEvent(@PathVariable UUID workspaceId,
                                              @PathVariable UUID projectId,
                                              @Valid @RequestBody EventRequest request) throws ResponseStatusException {
@@ -42,6 +44,7 @@ public class EventIngestionController {
     }
 
     @GetMapping
+    @PreAuthorize("@projectAuthorizationService.canReadEvents(#workspaceId, #projectId, principal)")
     public ResponseEntity<List<EventResponse>> getEvents(@PathVariable UUID workspaceId,
                                                  @PathVariable UUID projectId) {
         List<Event> events = eventQueryService.getEventsByWorkspaceAndProject(workspaceId, projectId);
@@ -49,6 +52,7 @@ public class EventIngestionController {
     }
 
     @GetMapping(params = "type")
+    @PreAuthorize("@projectAuthorizationService.canReadEvents(#workspaceId, #projectId, principal)")
     public ResponseEntity<List<EventResponse>> getEventsByType(@PathVariable UUID workspaceId,
                                                        @PathVariable UUID projectId,
                                                        @RequestParam String type) {

@@ -15,13 +15,16 @@ import java.util.UUID;
 public class WorkspaceService {
 
     private final WorkspaceRepository workspaceRepository;
+    private final WorkspaceMembershipService workspaceMembershipService;
 
     @Transactional
-    public Workspace createWorkspace(@NotBlank String name) {
+    public Workspace createWorkspace(@NotBlank String name, UUID ownerUserId) {
         Workspace savedWorkspace = Workspace.builder()
             .name(name)
             .build();
-        return workspaceRepository.save(savedWorkspace);
+        Workspace createdWorkspace = workspaceRepository.save(savedWorkspace);
+        workspaceMembershipService.addInitialOwner(createdWorkspace, ownerUserId);
+        return createdWorkspace;
     }
 
     public Optional<Workspace> getWorkspaceById(UUID id) {

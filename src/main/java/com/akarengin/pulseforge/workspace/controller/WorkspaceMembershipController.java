@@ -2,12 +2,14 @@ package com.akarengin.pulseforge.workspace.controller;
 
 import com.akarengin.pulseforge.workspace.dto.WorkspaceMembershipRequest;
 import com.akarengin.pulseforge.workspace.dto.WorkspaceMembershipResponse;
+import com.akarengin.pulseforge.workspace.dto.WorkspaceRoleUpdateRequest;
 import com.akarengin.pulseforge.workspace.entity.WorkspaceMembership;
 import com.akarengin.pulseforge.workspace.mapper.WorkspaceMembershipMapper;
 import com.akarengin.pulseforge.workspace.service.WorkspaceMembershipService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 
@@ -24,6 +26,8 @@ public class WorkspaceMembershipController {
     private final WorkspaceMembershipMapper workspaceMembershipMapper;
 
     @PostMapping
+    @PreAuthorize("@workspaceAuthorizationService.canManageWorkspaceMembers(#workspaceId, principal)"
+            + " and @workspaceAuthorizationService.canGrantWorkspaceRole(#workspaceId, #request.role(), principal)")
     public ResponseEntity<WorkspaceMembershipResponse> addMember(
             @PathVariable UUID workspaceId,
             @Valid @RequestBody WorkspaceMembershipRequest request) {
@@ -42,8 +46,28 @@ public class WorkspaceMembershipController {
     }
 
     @GetMapping
+    @PreAuthorize("@workspaceAuthorizationService.canManageWorkspaceMembers(#workspaceId, principal)")
     public ResponseEntity<List<WorkspaceMembershipResponse>> getMembers(@PathVariable UUID workspaceId) {
         List<WorkspaceMembership> members = workspaceMembershipService.getWorkspaceMembers(workspaceId);
         return ResponseEntity.ok(workspaceMembershipMapper.toResponseList(members));
+    }
+
+    @PutMapping("/{userId}")
+    @PreAuthorize("@workspaceAuthorizationService.canManageWorkspaceMembers(#workspaceId, principal)"
+            + " and @workspaceAuthorizationService.canChangeWorkspaceRole(#workspaceId, #userId, #request.role(), principal)")
+    public ResponseEntity<WorkspaceMembershipResponse> updateMemberRole(
+            @PathVariable UUID workspaceId,
+            @PathVariable UUID userId,
+            @Valid @RequestBody WorkspaceRoleUpdateRequest request) {
+        WorkspaceMembership membership = workspaceMembershipService.updateUserRole(
+                workspaceId, userId, request.role());
+        return ResponseEntity.ok(workspaceMembershipMapper.toResponse(membership));
+    }
+
+    @DeleteMapping("/{userId}")
+    @PreAuthorize("@workspaceAuthorizationService.canRemoveWorkspaceMember(#workspaceId, #userId, principal)")
+    public ResponseEntity<Void> removeMember(@PathVariable UUID workspaceId, @PathVariable UUID userId) {
+        workspaceMembershipService.removeUserFromWorkspace(workspaceId, userId);
+        return ResponseEntity.noContent().build();
     }
 }
