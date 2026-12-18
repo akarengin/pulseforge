@@ -1,4 +1,6 @@
-# Architecture
+# Target Architecture
+
+> This document describes the intended architecture. It may include components that are not yet implemented.
 
 ## Problem Statement
 
@@ -9,7 +11,7 @@
 - **Latency:** P99 < 100ms for ingestion, P99 < 50ms for analytics queries
 - **Availability:** 99.9% uptime (43 min downtime/month)
 - **Isolation:** Zero cross-tenant data leakage
-- **Idempotency:** Duplicate events rejected (client retries safe)
+- **Idempotency:** Duplicate events are ignored for safe client retries
 
 **Constraints:**
 - Small team (1-2 engineers) → operational simplicity matters
@@ -37,8 +39,8 @@ graph TB
     end
     
     subgraph "Worker Pool"
-        W1[Worker 1]
-        W2[Worker N]
+        W1[Consumer 1]
+        W2[Consumer N]
     end
     
     subgraph "Observability"
@@ -52,8 +54,8 @@ graph TB
     
     API1 -->|Publish| RMQ
     API2 -->|Publish| RMQ
-    API1 -->|Cache/Rate Limit| Redis
-    API2 -->|Cache/Rate Limit| Redis
+    API1 -->|Cache/Idempotency| Redis
+    API2 -->|Cache/Idempotency| Redis
     API1 -->|Query| PG
     API2 -->|Query| PG
     
@@ -97,7 +99,7 @@ graph TB
 - **Atomic operations:** `SET NX EX` prevents race conditions
 - **Defense in depth:** DB unique constraint catches duplicates if Redis fails
 
-**Trade-off:** Redis failure → fall through to DB (slower but functional). Acceptable because correctness guaranteed by DB constraint.
+**Trade-off:** Redis failure → continue publishing without a Redis reservation. A database unique constraint provides the final duplicate boundary.
 
 **When to revisit:** If Redis becomes single point of failure (solution: Redis Sentinel).
 
@@ -149,21 +151,21 @@ sequenceDiagram
     participant W as Worker
     participant D as PostgreSQL
     
-    C->>A: POST /v1/ingest + API Key
-    A->>A: Validate API Key (cached)
-    A->>A: Extract workspace_id
-    A->>Q: Publish event message
-    A->>C: 202 Accepted
+    C->>A: POST /api/workspaces/{workspaceId}/projects/{projectId}/events + API Key
+    A->>A: Validate API key and project authorization
+    A->>A: Extract workspace and project IDs
+    A->>R: Reserve idempotency key
+    alt Key already reserved
+        A->>C: 202 Accepted (duplicate ignored)
+    else Key reserved
+        A->>Q: Publish event message
+        A->>C: 202 Accepted
+    end
     
     Q->>W: Consume message
-    W->>R: Check idempotency key
-    alt Key exists
-        W->>Q: ACK (skip duplicate)
-    else Key missing
-        W->>R: Set idempotency key (TTL)
-        W->>D: INSERT event
-        W->>Q: ACK
-    end
+    W->>D: Persist event
+    W->>Q: ACK
+    W->>Q: NACK / route to DLQ on processing failure
 ```
 
 ### Analytics Query
@@ -217,8 +219,8 @@ graph LR
 ```
 
 **Enforcement:**
-- All queries filtered by `workspace_id` at repository layer
-- JWT/API Key contains workspace context
+- Event and project queries are scoped by workspace and project IDs
+- JWT contains the authenticated user context; API keys are mapped to projects
 - Database indexes include `workspace_id` as first column
 
 ---
@@ -229,9 +231,10 @@ graph LR
 erDiagram
     WORKSPACE ||--o{ PROJECT : contains
     WORKSPACE ||--o{ MEMBERSHIP : has
-    WORKSPACE ||--o{ API_KEY : owns
     USER ||--o{ MEMBERSHIP : belongs_to
     PROJECT ||--o{ EVENT : receives
+    PROJECT ||--o{ API_KEY : has
+    PROJECT ||--o{ PROJECT_MEMBERSHIP : has
     EVENT ||--o{ AGGREGATION : rolls_up_to
     
     WORKSPACE {
@@ -260,10 +263,17 @@ erDiagram
         string name
         timestamp created_at
     }
+
+    PROJECT_MEMBERSHIP {
+        bigint id PK
+        bigint project_id FK
+        bigint user_id FK
+        string role
+    }
     
     API_KEY {
         bigint id PK
-        bigint workspace_id FK
+        bigint project_id FK
         string key_hash UK
         timestamp created_at
     }
@@ -305,8 +315,6 @@ erDiagram
 2. **Read replicas** for analytics queries (offload SELECT traffic)
 3. **Partition by workspace_id** (horizontal sharding)
 
-**Current implementation:** Batch inserts enabled (`hibernate.jdbc.batch_size: 20`)
-
 ---
 
 ### Cascading Failure Prevention
@@ -319,12 +327,11 @@ erDiagram
 **Redis down:**
 - Idempotency checks fall through to DB (slower, but functional)
 - Cache misses → all queries hit PostgreSQL (degraded performance)
-- Rate limiting disabled (fail open to preserve availability)
 
 **PostgreSQL down:**
 - Messages queue in RabbitMQ (up to 10k buffered)
-- Workers retry with exponential backoff (max 3 attempts)
-- Failed messages route to Dead Letter Queue
+- Consumers retry processing according to the configured retry policy
+- Messages that exceed the retry policy route to the Dead Letter Queue
 - API returns 503 after queue full
 
 **Worker crash:**
@@ -350,7 +357,7 @@ erDiagram
 
 ## Deployment
 
-### Current: Docker Compose
+### Local Development: Docker Compose
 
 **Local Development:**
 ```bash
@@ -372,7 +379,7 @@ curl http://localhost:8080/actuator/health
 
 ---
 
-### Future: Kubernetes (Not Implemented)
+### Production Target: Kubernetes
 
 **Production Architecture:**
 
@@ -454,7 +461,7 @@ graph TB
 
 ### What Changes at 10x Scale (20k events/sec)?
 
-**Bottleneck:** PostgreSQL writes (current max: 2k/sec with batching)
+**Bottleneck:** PostgreSQL writes under the 20k events/sec target
 
 **Solutions:**
 1. **Partition RabbitMQ queues by workspace_id**
@@ -469,7 +476,7 @@ graph TB
 
 3. **Redis cluster mode**
    - Distribute cache across 6 shards
-   - Handles 100k ops/sec (current: 10k)
+   - Provides capacity above the current Redis deployment
    - Automatic failover with Sentinel
 
 4. **Read replicas for analytics**
@@ -482,7 +489,7 @@ graph TB
 ## Future Enhancements
 
 ### If Real-Time Analytics Required
-**Current limitation:** Hourly aggregations (up to 1 hour delay)
+**Target gap:** Hourly aggregations (up to 1 hour delay)
 
 **Solution:**
 1. **Kafka + ksqlDB** for streaming aggregations
@@ -495,7 +502,7 @@ graph TB
 ---
 
 ### If Multi-Region Required
-**Current limitation:** Single-region deployment (high latency for distant users)
+**Target gap:** Single-region deployment (high latency for distant users)
 
 **Solution:**
 1. **PostgreSQL cross-region replication** (async, read replicas per region)
@@ -508,7 +515,7 @@ graph TB
 ---
 
 ### If Compliance Required (GDPR, SOC2)
-**Current gap:** No audit logging, data retention policies, or encryption at rest
+**Target gap:** No audit logging, data retention policies, or encryption at rest
 
 **Solution:**
 1. **Audit log table** (who accessed what, when)
