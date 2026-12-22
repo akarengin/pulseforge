@@ -10,6 +10,7 @@ import com.akarengin.pulseforge.user.service.UserService;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.Hibernate;
 import org.springframework.stereotype.Service;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.annotation.Transactional;
@@ -90,7 +91,10 @@ public class WorkspaceMembershipService {
 
         ensureWorkspaceKeepsAnOwner(workspaceId, membership.getRole(), newRole);
         membership.setRole(newRole);
-        return workspaceMembershipRepository.save(membership);
+        WorkspaceMembership updated = workspaceMembershipRepository.save(membership);
+        // Initialize lazy user inside the transaction so WorkspaceMembershipMapper can read email safely with open-in-view disabled.
+        Hibernate.initialize(updated.getUser());
+        return updated;
     }
 
     @Transactional
