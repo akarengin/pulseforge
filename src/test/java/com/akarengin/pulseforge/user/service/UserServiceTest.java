@@ -15,6 +15,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -37,13 +38,33 @@ class UserServiceTest {
                 .passwordHash("hashedPassword")
                 .build();
 
+        when(userRepository.findByEmail(email)).thenReturn(Optional.empty());
         when(userRepository.save(any(User.class))).thenReturn(savedUser);
 
         User result = userService.createUser(email, password);
 
         assertThat(result).isNotNull();
         assertThat(result.getEmail()).isEqualTo(email);
+        verify(userRepository).findByEmail(email);
         verify(userRepository).save(any(User.class));
+    }
+
+    @Test
+    void createUser_shouldThrowException_whenEmailAlreadyExists() {
+        String email = "test@example.com";
+        User existingUser = User.builder()
+                .id(UUID.randomUUID())
+                .email(email)
+                .passwordHash("hashedPassword")
+                .build();
+
+        when(userRepository.findByEmail(email)).thenReturn(Optional.of(existingUser));
+
+        assertThatThrownBy(() -> userService.createUser(email, "password123"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining(email);
+
+        verify(userRepository, never()).save(any(User.class));
     }
 
     @Test

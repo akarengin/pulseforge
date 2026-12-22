@@ -4,6 +4,7 @@ import com.akarengin.pulseforge.workspace.entity.Workspace;
 import com.akarengin.pulseforge.workspace.repository.WorkspaceRepository;
 import jakarta.validation.constraints.NotBlank;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -12,6 +13,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class WorkspaceService {
 
     private final WorkspaceRepository workspaceRepository;
@@ -19,6 +21,12 @@ public class WorkspaceService {
 
     @Transactional
     public Workspace createWorkspace(@NotBlank String name, UUID ownerUserId) {
+        workspaceRepository.findByName(name)
+            .ifPresent(existing -> {
+                log.warn("Workspace with name '{}' already exists", name);
+                throw new IllegalStateException("Workspace with name '" + name + "' already exists");
+            });
+
         Workspace savedWorkspace = Workspace.builder()
             .name(name)
             .build();

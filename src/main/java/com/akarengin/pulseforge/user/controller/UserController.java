@@ -7,12 +7,9 @@ import com.akarengin.pulseforge.user.mapper.UserMapper;
 import com.akarengin.pulseforge.user.service.UserService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
-
-import java.net.URI;
-import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/users")
@@ -26,18 +23,6 @@ public class UserController {
     public ResponseEntity<UserResponse> createUser(@Valid @RequestBody UserRequest request) {
         User user = userService.createUser(request.email(), request.password());
 
-        URI location = ServletUriComponentsBuilder
-                .fromCurrentRequest()
-                .path("/{id}")
-                .buildAndExpand(user.getId())
-                .toUri();
-
-        return ResponseEntity.created(location).body(userMapper.toResponse(user));
-    }
-
-    @GetMapping("/{id}")
-    public ResponseEntity<UserResponse> getUser(@PathVariable UUID id) {
-        User user = userService.getUserById(id);
-        return ResponseEntity.ok(userMapper.toResponse(user));
+        return ResponseEntity.status(HttpStatus.CREATED).body(userMapper.toResponse(user));
     }
 }
