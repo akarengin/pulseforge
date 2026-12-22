@@ -1,7 +1,9 @@
 package com.akarengin.pulseforge.workspace.controller;
 
 import com.akarengin.pulseforge.workspace.dto.WorkspaceRequestDTO;
+import com.akarengin.pulseforge.workspace.dto.WorkspaceResponse;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
+import com.akarengin.pulseforge.workspace.mapper.WorkspaceMapper;
 import com.akarengin.pulseforge.workspace.service.WorkspaceService;
 import com.akarengin.pulseforge.common.security.UserPrincipal;
 import jakarta.validation.Valid;
@@ -26,11 +28,12 @@ import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 public class WorkspaceController {
 
     private final WorkspaceService workspaceService;
+    private final WorkspaceMapper workspaceMapper;
 
     @PostMapping
     @PreAuthorize("isAuthenticated() and principal instanceof T(com.akarengin.pulseforge.common.security.UserPrincipal)")
-    public ResponseEntity<Workspace> createWorkspace(@RequestBody @Valid WorkspaceRequestDTO request,
-                                                    @AuthenticationPrincipal UserPrincipal principal) {
+    public ResponseEntity<WorkspaceResponse> createWorkspace(@RequestBody @Valid WorkspaceRequestDTO request,
+                                                            @AuthenticationPrincipal UserPrincipal principal) {
         Workspace workspace = workspaceService.createWorkspace(request.name(), principal.userId());
 
         URI location = ServletUriComponentsBuilder
@@ -39,14 +42,17 @@ public class WorkspaceController {
             .buildAndExpand(workspace.getId())
             .toUri();
 
-        return ResponseEntity.created(location).body(workspace);
+        return ResponseEntity.created(location).body(workspaceMapper.toResponse(workspace));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("@workspaceAuthorizationService.canReadWorkspace(#id, principal)")
-    public ResponseEntity<Workspace> getWorkspace(@PathVariable UUID id) {
+    public ResponseEntity<WorkspaceResponse> getWorkspace(@PathVariable UUID id) {
         Optional<Workspace> workspace = workspaceService.getWorkspaceById(id);
-        return workspace.map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+        return workspace
+            .map(workspaceMapper::toResponse)
+            .map(ResponseEntity::ok)
+            .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
 }

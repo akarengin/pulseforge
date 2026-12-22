@@ -23,6 +23,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.akarengin.pulseforge.workspace.dto.WorkspaceRequestDTO;
 import com.akarengin.pulseforge.workspace.entity.Workspace;
+import com.akarengin.pulseforge.workspace.mapper.WorkspaceMapper;
 import com.akarengin.pulseforge.workspace.service.WorkspaceService;
 import com.akarengin.pulseforge.common.security.ApiKeyValidator;
 import com.akarengin.pulseforge.common.security.JwtService;
@@ -30,10 +31,12 @@ import com.akarengin.pulseforge.common.security.JwtUserLookup;
 import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.common.security.UserPrincipal;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.context.annotation.Import;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 @WebMvcTest(WorkspaceController.class)
+@Import(WorkspaceMapper.class)
 @ActiveProfiles("test")
 @AutoConfigureMockMvc(addFilters = false)
 class WorkspaceControllerTest {
@@ -90,7 +93,9 @@ class WorkspaceControllerTest {
             .andExpect(status().isCreated())
             .andExpect(header().string("Location", "http://localhost/api/workspaces/" + workspaceId))
             .andExpect(jsonPath("$.id").value(workspaceId.toString()))
-            .andExpect(jsonPath("$.name").value("acme"));
+            .andExpect(jsonPath("$.name").value("acme"))
+            .andExpect(jsonPath("$.createdAt").value("2026-01-01T00:00:00Z"))
+            .andExpect(jsonPath("$.updatedAt").value("2026-01-01T00:00:00Z"));
     }
 
     @Test
@@ -108,7 +113,9 @@ class WorkspaceControllerTest {
         mockMvc.perform(get("/api/workspaces/" + workspaceId))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.id").value(workspaceId.toString()))
-            .andExpect(jsonPath("$.name").value("acme"));
+            .andExpect(jsonPath("$.name").value("acme"))
+            .andExpect(jsonPath("$.createdAt").value("2026-01-01T00:00:00Z"))
+            .andExpect(jsonPath("$.updatedAt").value("2026-01-01T00:00:00Z"));
     }
 
     @Test
