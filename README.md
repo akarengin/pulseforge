@@ -6,218 +6,170 @@
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 ![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.13-FF6600?logo=rabbitmq&logoColor=white)
 
-**PulseForge** is a multi-tenant event ingestion and analytics platform. It provides workspace and project management, JWT/API-key authentication, asynchronous event processing, and tenant-isolated event storage.
+PulseForge is a multi-tenant event ingestion and querying backend. Applications submit events to a workspace and project, and the backend processes them asynchronously for later retrieval.
 
-## Overview
+## Features
 
-PulseForge lets applications submit events under a workspace and project, then process and store those events asynchronously. Authorization is enforced with Spring Security and project/workspace roles, while API keys enable project-level event ingestion.
-
-See [architecture.md](./architecture.md) for the target architecture and planned production evolution.
-
-## Key Features
-
-- REST API for users, workspaces, projects, memberships, API keys, and events
-- JWT authentication for management operations
-- Project API-key authentication for event ingestion
-- Workspace and project role-based authorization
-- Asynchronous event publishing through RabbitMQ
-- Redis-backed idempotency checks
-- PostgreSQL persistence with Flyway migrations
-- Manual RabbitMQ acknowledgments and dead-letter queue
-- Health, metrics, and Prometheus endpoints
-- Architecture and integration tests, including Testcontainers
+- User registration and login
+- Workspace and project management with separate membership roles
+- Project API keys for event ingestion
+- RabbitMQ publishing and consumption with manual acknowledgments and a dead-letter queue
+- Redis idempotency checks backed by a PostgreSQL uniqueness constraint
+- Event retrieval by workspace, project, and event type
+- Spring Boot Actuator health and metrics endpoints
+- Flyway migrations and Testcontainers integration tests
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Client[Client Application]
-    User[User / API Key]
-
-    subgraph Application["Spring Boot Application"]
-        API[REST API]
-        Auth[JWT / API Key Security]
-        Publisher[Event Publisher]
-        Consumer[Event Consumer]
-    end
-
-    Redis[(Redis)]
-    Rabbit[(RabbitMQ)]
-    PostgreSQL[(PostgreSQL)]
-
-    User --> Auth
-    Client --> Auth
-    Auth --> API
-    API -->|JWT operations| PostgreSQL
-    API -->|Publish event| Publisher
-    Publisher -->|Idempotency| Redis
-    Publisher --> Rabbit
-    Rabbit --> Consumer
-    Consumer -->|Persist event| PostgreSQL
-    Consumer -->|ACK / DLQ| Rabbit
+    Client[Client application] --> API[Spring Boot REST API]
+    API -->|Management and event queries| DB[(PostgreSQL)]
+    API --> Publisher[Event publisher]
+    Publisher -->|Idempotency check| Redis[(Redis)]
+    Publisher --> Queue[(RabbitMQ)]
+    Queue --> Consumer[Event consumer]
+    Consumer -->|Persist event| DB
+    Consumer -->|ACK or NACK| Queue
 ```
 
-Event ingestion is asynchronous: the API validates authorization and reserves an idempotency key, publishes the event to RabbitMQ, and returns `202 Accepted`. A RabbitMQ consumer persists the event to PostgreSQL and acknowledges the message after success. Duplicate database deliveries are acknowledged, while unexpected processing failures are rejected to the dead-letter queue.
+The API and RabbitMQ consumer run in the same Spring Boot application. Ingestion returns `202 Accepted` after publishing. The consumer writes the event to PostgreSQL and acknowledges the message after persistence. Duplicate deliveries are acknowledged, and other processing failures are rejected for dead-lettering.
 
-## Technology Stack
+Redis checks idempotency keys before publishing. If Redis is unavailable, publishing continues and the database uniqueness constraint remains the final duplicate check.
 
-- **Language:** Java 21
-- **Framework:** Spring Boot 3.5.10
-- **Security:** Spring Security and JJWT
-- **Persistence:** PostgreSQL 16, Spring Data JPA, Hibernate, and Flyway
-- **Messaging:** RabbitMQ 3.13
-- **Caching:** Redis 7
-- **Infrastructure:** Docker Compose
-- **Testing:** JUnit 5, Spring Boot Test, Testcontainers, Awaitility, and ArchUnit
-- **Object Mapping:** Lombok and MapStruct
+See [architecture.md](./architecture.md) for the target architecture and future plans.
 
-## Getting Started
+## Technology stack
+
+| Area | Technology |
+| --- | --- |
+| Runtime | Java 21, Spring Boot 3.5.10 |
+| Web and persistence | Spring MVC, Spring Data JPA, Hibernate |
+| Data | PostgreSQL 16, Flyway |
+| Messaging | RabbitMQ 3.13 |
+| Idempotency | Redis 7, PostgreSQL |
+| Identity and roles | Spring Security, JWT, project API keys |
+| Testing | JUnit 5, Spring Boot Test, Testcontainers, ArchUnit |
+| Local infrastructure | Docker Compose |
+
+## Getting started
 
 ### Prerequisites
 
 - Java 21
-- Docker and Docker Compose
+- Docker with Docker Compose
 
 ### 1. Start infrastructure
 
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-This starts PostgreSQL, Redis, and RabbitMQ. The RabbitMQ management UI is available at `http://localhost:15672` with the development credentials configured in `docker-compose.yml`.
+Compose starts PostgreSQL, Redis, and RabbitMQ. The RabbitMQ management UI is available at `http://localhost:15672`.
 
-### 2. Configure JWT
+### 2. Configure and run the application
 
-Set the required JWT secret and optionally override the token expiration:
+Review [application.yml](./src/main/resources/application.yml) for the application settings and supply the required environment values before starting.
 
-```bash
-set JWT_SECRET=replace-with-a-long-random-secret
-set JWT_EXPIRATION=900000
+On Windows PowerShell
+
+```powershell
+.\mvnw.cmd spring-boot:run
 ```
 
-On macOS or Linux:
-
-```bash
-export JWT_SECRET='replace-with-a-long-random-secret'
-export JWT_EXPIRATION=900000
-```
-
-### 3. Run the application
-
-Windows:
-
-```bash
-mvnw.cmd spring-boot:run
-```
-
-macOS or Linux:
+On macOS or Linux
 
 ```bash
 ./mvnw spring-boot:run
 ```
 
-The application listens on `http://localhost:8080` by default.
-
-### 4. Verify the application
+### 3. Check health
 
 ```bash
 curl http://localhost:8080/actuator/health
 ```
 
-## API Documentation
+The application defaults to `http://localhost:8080`. Flyway applies database migrations at startup.
 
-The main endpoint groups are:
-
-| Area | Base path | Authentication |
-|------|-----------|----------------|
-| Users | `/api/users` | Public for registration |
-| Login | `/auth/login` | Public |
-| Workspaces | `/api/workspaces/**` | JWT bearer token |
-| Projects | `/api/workspaces/{workspaceId}/projects/**` | JWT bearer token |
-| Workspace memberships | `/api/workspaces/{workspaceId}/members/**` | JWT bearer token |
-| Project memberships | `/api/workspaces/{workspaceId}/projects/{projectId}/members/**` | JWT bearer token |
-| Project API keys | `/api/workspaces/{workspaceId}/projects/{projectId}/api-keys/**` | JWT bearer token |
-| Events | `/api/workspaces/{workspaceId}/projects/{projectId}/events/**` | JWT or project `X-API-Key` |
-| Health and metrics | `/actuator/**` | Public |
-
-JWT-protected endpoints use:
-
-```http
-Authorization: Bearer <token>
-```
-
-API-key event ingestion uses:
-
-```http
-X-API-Key: <api-key>
-```
-
-Example event request:
+To stop the local infrastructure
 
 ```bash
-curl -X POST \
-  "http://localhost:8080/api/workspaces/<workspace-id>/projects/<project-id>/events" \
-  -H "X-API-Key: <api-key>" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "type": "checkout.completed",
-    "payload": "{\"amount\":2999,\"currency\":\"USD\"}",
-    "idempotencyKey": "checkout-123"
-  }'
+docker compose down
 ```
+
+## API overview
+
+Management operations use JWTs. Event ingestion also supports project API keys.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/users` | Register a user |
+| POST | `/auth/login` | Log in |
+| POST | `/api/workspaces` | Create a workspace |
+| GET | `/api/workspaces/{workspaceId}` | Retrieve a workspace |
+| GET, POST | `/api/workspaces/{workspaceId}/members` | List or add workspace members |
+| PUT, DELETE | `/api/workspaces/{workspaceId}/members/{userId}` | Update or remove a workspace member |
+| GET, POST | `/api/workspaces/{workspaceId}/projects` | List or create projects |
+| GET, DELETE | `/api/workspaces/{workspaceId}/projects/{projectId}` | Retrieve or delete a project |
+| GET, POST | `/api/workspaces/{workspaceId}/projects/{projectId}/members` | List or add project members |
+| PUT, DELETE | `/api/workspaces/{workspaceId}/projects/{projectId}/members/{userId}` | Update or remove a project member |
+| POST | `/api/workspaces/{workspaceId}/projects/{projectId}/api-keys` | Create a project API key |
+| DELETE | `/api/workspaces/{workspaceId}/projects/{projectId}/api-keys/{keyId}` | Delete a project API key |
+| GET, POST | `/api/workspaces/{workspaceId}/projects/{projectId}/events` | Query or ingest events |
+
+Event queries also accept the `type` query parameter. A user must belong to the workspace before being added to one of its projects.
+
+### Event request body
+
+Send a JSON object to the events endpoint. The `payload` field is an object, and `idempotencyKey` identifies the event within the workspace.
+
+```json
+{
+  "type": "checkout.completed",
+  "payload": {
+    "amount": 2999,
+    "currency": "USD"
+  },
+  "idempotencyKey": "checkout-123"
+}
+```
+
+Event persistence is asynchronous, so a newly accepted event may not appear in query results immediately.
 
 ## Testing
 
-Run the complete test suite:
+Run the test suite with Docker available for Testcontainers
 
 ```bash
 ./mvnw test
 ```
 
-The suite covers authentication, project authorization, event integration, and architecture boundaries. Testcontainers is used where PostgreSQL or RabbitMQ infrastructure is required.
+On Windows PowerShell
 
-## Project Structure
-
-```text
-src/
-├── main/
-│   ├── java/com/akarengin/pulseforge/
-│   │   ├── common/          # Security, JWT, shared entities and exceptions
-│   │   ├── ingestion/       # Event API, publishing, queries and persistence
-│   │   ├── processing/      # RabbitMQ event consumer
-│   │   ├── project/         # Projects, memberships and API keys
-│   │   ├── user/            # Users and login
-│   │   └── workspace/       # Workspaces and memberships
-│   └── resources/
-│       ├── db/migration/    # Flyway database migrations
-│       └── application.yml  # Application configuration
-└── test/
-    └── java/com/akarengin/pulseforge/
-
-architecture.md
-current-architecture.md
-docker-compose.yml
-pom.xml
+```powershell
+.\mvnw.cmd test
 ```
 
-## Design Decisions
+The suite includes controller and service tests, architecture checks, and integration tests using PostgreSQL, Redis, and RabbitMQ containers.
 
-### RabbitMQ for Event Processing
+## Project layout
 
-RabbitMQ decouples event ingestion from database persistence and absorbs short traffic bursts. Messages use manual acknowledgments, so successful processing is acknowledged explicitly and failures can be routed to a dead-letter queue.
+```text
+src/main/java/com/akarengin/pulseforge/
+├── common/       # Shared entities, exceptions and application components
+├── ingestion/    # Event API, publishing, queries and persistence
+├── processing/   # RabbitMQ consumer
+├── project/      # Projects, memberships and API keys
+├── user/         # User registration and login
+└── workspace/    # Workspaces and memberships
 
-### Redis for Idempotency
+src/main/resources/
+├── application.yml
+└── db/migration/ # Flyway migrations
 
-Redis provides a fast first-line check for duplicate event keys. The database also retains idempotency constraints as a final correctness boundary.
+src/test/         # Unit and integration tests
+```
 
-### PostgreSQL and Flyway
+## Current scope
 
-PostgreSQL stores workspace, project, membership, API-key, and event data. Flyway keeps schema changes versioned and JPA is configured with `ddl-auto: validate` to prevent startup-time schema mutation.
-
-### Stateless Authentication
-
-The application uses stateless JWT authentication for management operations and project API keys for event ingestion. API requests cannot mix `Authorization` and `X-API-Key` authentication headers.
-
-## License
-
-No license file or license metadata is currently included in this repository.
+The backend provides event retrieval. Aggregated analytics endpoints, dashboards, and a separate worker deployment are not implemented. Prometheus export is configured, but the Prometheus registry dependency is not declared in the build. Correlation IDs are not currently implemented.
