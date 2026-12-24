@@ -17,6 +17,7 @@ PulseForge is a multi-tenant event ingestion and querying backend. Applications 
 - Redis idempotency checks backed by a PostgreSQL uniqueness constraint
 - Event retrieval by workspace, project, and event type
 - Spring Boot Actuator health and metrics endpoints
+- OpenAPI documentation with Swagger UI
 - Flyway migrations and Testcontainers integration tests
 
 ## Architecture
@@ -45,6 +46,7 @@ See [architecture.md](./architecture.md) for the target architecture and future 
 | --- | --- |
 | Runtime | Java 21, Spring Boot 3.5.10 |
 | Web and persistence | Spring MVC, Spring Data JPA, Hibernate |
+| API documentation | springdoc-openapi, Swagger UI |
 | Data | PostgreSQL 16, Flyway |
 | Messaging | RabbitMQ 3.13 |
 | Idempotency | Redis 7, PostgreSQL |
@@ -98,6 +100,8 @@ docker compose down
 ```
 
 ## API overview
+
+After starting the application, open [Swagger UI](http://localhost:8080/swagger-ui.html) to explore the API. The [OpenAPI JSON specification](http://localhost:8080/v3/api-docs) is also available for API tooling.
 
 Management operations use JWTs. Event ingestion also supports project API keys.
 
