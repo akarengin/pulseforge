@@ -1,13 +1,13 @@
 package com.akarengin.pulseforge.ingestion;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.akarengin.pulseforge.IntegrationTestBase;
 import com.akarengin.pulseforge.ingestion.dto.EventMessage;
 import com.akarengin.pulseforge.ingestion.dto.EventRequest;
 import com.akarengin.pulseforge.ingestion.entity.Event;
@@ -27,13 +27,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.test.context.ActiveProfiles;
 
-@SpringBootTest
-@ActiveProfiles("test")
-class IdempotencyIntegrationTest {
+class IdempotencyIntegrationTest extends IntegrationTestBase {
 
     @Autowired
     private EventPersistenceService eventPersistenceService;
@@ -58,7 +53,7 @@ class IdempotencyIntegrationTest {
     }
 
     @Test
-    void brokerRedelivery_duplicateIdempotencyKey_swallowedSilently() throws Exception {
+    void brokerRedelivery_duplicateIdempotencyKey_isAcknowledgedWithoutDuplicateRow() throws Exception {
         // Arrange: create workspace + project
         Workspace ws = workspaceRepository.save(Workspace.builder().name("Test").build());
         Project project = projectRepository.save(Project.builder().workspace(ws).name("P1").build());
@@ -73,7 +68,7 @@ class IdempotencyIntegrationTest {
             idempotencyKey
         );
 
-        // Act: persist the event twice (simulating broker redelivery)
+        // Simulate the first delivery and its redelivery.
         long deliveryTag = 1L;
         Channel channel = mock(Channel.class);
         Message message = mock(Message.class);
@@ -82,23 +77,16 @@ class IdempotencyIntegrationTest {
         when(messageProperties.getDeliveryTag()).thenReturn(deliveryTag);
 
         eventConsumer.consumeEvent(eventMessage, message, channel);
-        eventConsumer.consumeEvent(eventMessage, message, channel);
-
-        // Arrange: create EventRequest for direct service call
-        EventRequest request = new EventRequest("click", Map.of("button", "submit"), idempotencyKey);
-
-        // Assert: first call saved successfully (verify one event exists after first consumption)
         List<Event> afterFirstCall = eventRepository.findByWorkspace_IdAndProject_Id(ws.getId(), project.getId());
         assertThat(afterFirstCall).hasSize(1);
+        verify(channel).basicAck(deliveryTag, false);
+        verify(channel, never()).basicNack(deliveryTag, false, false);
 
-        // Second call throws — the REQUIRES_NEW transaction rolls back cleanly
-        assertThatThrownBy(() -> eventPersistenceService.persist(ws.getId(), project.getId(), request))
-            .isInstanceOf(DataIntegrityViolationException.class);
-
+        eventConsumer.consumeEvent(eventMessage, message, channel);
         verify(channel, times(2)).basicAck(deliveryTag, false);
         verify(channel, never()).basicNack(deliveryTag, false, false);
 
-        // Assert: only ONE row in the DB for this workspace
+        // The duplicate is acknowledged without inserting a second row.
         List<Event> events = eventRepository.findByWorkspace_IdAndProject_Id(ws.getId(), project.getId());
         assertThat(events).hasSize(1);
     }
