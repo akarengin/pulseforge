@@ -8,6 +8,7 @@ import com.rabbitmq.client.Channel;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.hibernate.exception.ConstraintViolationException;
 import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 public class EventConsumer {
 
     private final EventPersistenceService eventPersistenceService;
+    private static final String IDEMPOTENCY_CONSTRAINT = "uk_workspace_idempotency";
 
     @RabbitListener(queues = RabbitConfig.EVENTS_QUEUE)
     public void consumeEvent(EventMessage eventMessage, Message message, Channel channel)
@@ -40,10 +42,13 @@ public class EventConsumer {
             log.info("Event processed successfully: type={}", eventMessage.type());
 
         } catch (DataIntegrityViolationException e) {
-            log.warn("Duplicate event detected (redelivery): {}, ACKing without requeue", eventMessage.idempotencyKey());
-
-            // Manual ACK - acknowledge successful processing even for duplicates
-            channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+            if (isIdempotencyDuplicate(e)) {
+                log.warn("Duplicate event detected (redelivery): {}, ACKing without requeue", eventMessage.idempotencyKey());
+                channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
+            } else {
+                log.error("Event integrity violation: {}", eventMessage, e);
+                channel.basicNack(message.getMessageProperties().getDeliveryTag(), false, false);
+            }
 
         } catch (IOException | RuntimeException e) {
             log.error("Failed to process event: {}", eventMessage, e);
@@ -51,5 +56,15 @@ public class EventConsumer {
             // Manual NACK - reject and send to DLQ
             channel.basicNack(message.getMessageProperties().getDeliveryTag(), false, false);
         }
+    }
+
+    private boolean isIdempotencyDuplicate(Throwable exception) {
+        for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
+            if (cause instanceof ConstraintViolationException violation
+                    && IDEMPOTENCY_CONSTRAINT.equals(violation.getConstraintName())) {
+                return true;
+            }
+        }
+        return false;
     }
 }

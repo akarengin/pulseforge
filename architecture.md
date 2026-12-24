@@ -4,137 +4,74 @@
 
 ## Problem Statement
 
-**Challenge:** Build a multi-tenant event ingestion platform that handles high write volume (target: 50k events/min) with strict tenant isolation and sub-100ms query latency.
+Build a multi-tenant event ingestion platform with asynchronous processing and event queries.
 
-**Non-Functional Requirements:**
-- **Throughput:** 1000 events/sec sustained, 2000 events/sec burst
-- **Latency:** P99 < 100ms for ingestion, P99 < 50ms for analytics queries
-- **Availability:** 99.9% uptime (43 min downtime/month)
-- **Isolation:** Zero cross-tenant data leakage
-- **Idempotency:** Duplicate events are ignored for safe client retries
+### Proposed service objectives
 
-**Constraints:**
-- Small team (1-2 engineers) → operational simplicity matters
-- Budget-conscious → avoid over-engineering
-- Rapid iteration → Docker Compose before Kubernetes
+These are planning targets. They have not been validated by load tests.
 
----
+- **Ingestion throughput** — 1,000 events/sec sustained and 2,000 events/sec during bursts
+- **Latency** — p99 under 100 ms for ingestion responses and under 50 ms for planned analytics queries
+- **Availability** — 99.9% uptime target
+- **Isolation** — Workspace and project scoping
+- **Idempotency** — Duplicate detection using workspace-scoped keys
+
+The workload and latency targets require validation under a representative payload mix and deployment.
+
+**Constraints**
+
+- Keep operations manageable for a small team.
+- Use Docker Compose for local development before considering Kubernetes.
 
 ## System Overview
 
+The diagram shows a proposed multi-instance deployment. In the current application, the API, publisher, and consumer run in the same Spring Boot process. Separate worker deployments, a load balancer, and the metrics stack are future deployment options.
+
 ```mermaid
 graph TB
-    Client[Client Applications]
-    LB[Load Balancer]
-    
-    subgraph "Spring Boot Instances"
-        API1[API Instance 1]
-        API2[API Instance N]
-    end
-    
-    subgraph "Data Layer"
-        PG[(PostgreSQL<br/>Events + Aggregations)]
-        Redis[(Redis<br/>Cache + Idempotency)]
-        RMQ[RabbitMQ<br/>Event Queue]
-    end
-    
-    subgraph "Worker Pool"
-        W1[Consumer 1]
-        W2[Consumer N]
-    end
-    
-    subgraph "Observability"
-        Prom[Prometheus]
-        Graf[Grafana]
-    end
-    
-    Client -->|JWT/API Key| LB
-    LB --> API1
-    LB --> API2
-    
-    API1 -->|Publish| RMQ
-    API2 -->|Publish| RMQ
-    API1 -->|Cache/Idempotency| Redis
-    API2 -->|Cache/Idempotency| Redis
-    API1 -->|Query| PG
+    Client[Client applications] --> LB[Proposed load balancer]
+    LB --> API1[API instance 1]
+    LB --> API2[API instance N]
+    API1 -->|Reserve idempotency key| Redis[(Redis)]
+    API2 -->|Reserve idempotency key| Redis
+    API1 -->|Publish event| RMQ[(RabbitMQ event queue)]
+    API2 -->|Publish event| RMQ
+    API1 -->|Query| PG[(PostgreSQL)]
     API2 -->|Query| PG
-    
-    RMQ -->|Consume| W1
-    RMQ -->|Consume| W2
+    RMQ -->|Deliver| W1[Proposed worker 1]
+    RMQ -->|Deliver| W2[Proposed worker N]
     W1 -->|Persist| PG
     W2 -->|Persist| PG
-    W1 -->|Dedup Check| Redis
-    W2 -->|Dedup Check| Redis
-    
-    API1 -->|Metrics| Prom
-    API2 -->|Metrics| Prom
-    Prom --> Graf
+    Prom[Proposed Prometheus] -->|Scrape metrics| API1
+    Prom -->|Scrape metrics| API2
+    Graf[Proposed Grafana] -->|Query metrics| Prom
 ```
 
 ---
 
 ## Design Decisions
 
-### Why RabbitMQ over Kafka?
-**Decision:** RabbitMQ for async event processing
+### RabbitMQ for asynchronous processing
 
-**Rationale:**
-- **Simpler operations:** No ZooKeeper, easier local dev with Docker Compose
-- **Sufficient throughput:** Handles 10k msg/sec (our target: 2k/sec)
-- **Manual acknowledgment:** Explicit control over message processing (no data loss)
-- **Mature Spring integration:** Spring AMQP provides robust abstractions
+RabbitMQ decouples the HTTP response from event persistence and allows messages to wait while consumers catch up. Manual acknowledgment supports redelivery of unacknowledged messages after a consumer disconnects. It does not guarantee end-to-end delivery on its own.
 
-**Trade-off:** Lower max throughput than Kafka (~10k vs 100k msg/sec), but operational simplicity wins at current scale.
+Throughput and queue capacity depend on the deployment and workload. Benchmark before choosing capacity limits or comparing RabbitMQ with other brokers.
 
-**When to revisit:** If sustained load exceeds 5k events/sec or need log compaction.
+### Redis and PostgreSQL for duplicate detection
 
----
+The publisher reserves a workspace-scoped idempotency key in Redis with a one-hour TTL. PostgreSQL enforces uniqueness on the pair `(workspace_id, idempotency_key)` when the event is persisted.
 
-### Why Redis for Idempotency?
-**Decision:** Redis for deduplication checks before PostgreSQL
+If Redis is unavailable, the publisher proceeds without a reservation. The database remains the final uniqueness boundary. A reservation alone does not establish that the event was persisted.
 
-**Rationale:**
-- **Speed:** Sub-millisecond lookups vs 50ms DB query (100x faster)
-- **TTL support:** Auto-expire keys after 1 hour (no cleanup job needed)
-- **Atomic operations:** `SET NX EX` prevents race conditions
-- **Defense in depth:** DB unique constraint catches duplicates if Redis fails
+### Hourly aggregations (planned)
 
-**Trade-off:** Redis failure → continue publishing without a Redis reservation. A database unique constraint provides the final duplicate boundary.
+A proposed scheduled job would summarize events by workspace, project, event type, and hour. Queries could read those rollups once they exist.
 
-**When to revisit:** If Redis becomes single point of failure (solution: Redis Sentinel).
+The number of rows depends on the number of groups and hours. Freshness depends on the schedule and job duration. Measure storage and query latency before adopting this approach.
 
----
+### Asynchronous ingestion
 
-### Why Pre-Computed Aggregations?
-**Decision:** Hourly rollup table instead of real-time aggregation
-
-**Problem:** Full table scan on 10M events = 5s query time (unacceptable)
-
-**Solution:** 
-- Scheduled job aggregates events into `event_aggregations` table
-- Query scans 720 rows/month instead of millions
-- Result: 5s → 50ms (100x improvement)
-
-**Trade-off:**
-- **Storage cost:** 2x data (raw + aggregated)
-- **Granularity:** Hourly buckets (not minute-level)
-- **Freshness:** Up to 1 hour delay for latest data
-
-**When to revisit:** If real-time analytics required (solution: Kafka + ksqlDB streaming aggregations).
-
----
-
-### Why Async Ingestion?
-**Decision:** Return 202 Accepted immediately, process via queue
-
-**Rationale:**
-- **Decouples write path:** API doesn't wait for DB commit
-- **Handles traffic spikes:** Queue absorbs bursts (up to 10k messages)
-- **Graceful degradation:** If DB slow, API stays responsive
-
-**Trade-off:** Eventual consistency (1-2 second delay from ingestion to persistence).
-
-**When to revisit:** If clients require synchronous confirmation (rare for analytics use case).
+The API returns `202 Accepted` after the publisher returns. Persistence occurs separately, so the response does not confirm that a row exists. Processing delay depends on queue depth and consumer capacity.
 
 ---
 
@@ -145,30 +82,44 @@ graph TB
 ```mermaid
 sequenceDiagram
     participant C as Client
-    participant A as API
+    participant A as API and publisher
     participant R as Redis
     participant Q as RabbitMQ
-    participant W as Worker
+    participant W as Consumer
     participant D as PostgreSQL
-    
-    C->>A: POST /api/workspaces/{workspaceId}/projects/{projectId}/events + API Key
-    A->>A: Validate API key and project authorization
-    A->>A: Extract workspace and project IDs
-    A->>R: Reserve idempotency key
+    C->>A: Submit event
+    A->>R: Reserve workspace idempotency key
     alt Key already reserved
-        A->>C: 202 Accepted (duplicate ignored)
-    else Key reserved
-        A->>Q: Publish event message
-        A->>C: 202 Accepted
+        A->>C: 202 Accepted, skipped
+    else Key reserved or Redis unavailable
+        A->>Q: Send event
+        alt Send returns normally
+            A->>C: 202 Accepted
+            opt Broker delivers message
+                Q->>W: Deliver message
+                W->>D: Persist event
+                alt Persistence succeeds or idempotency duplicate
+                    W->>Q: ACK
+                else Processing fails
+                    W->>Q: NACK without requeue
+                end
+            end
+        else Send throws
+            opt Reservation was created
+                A->>R: Best-effort reservation deletion
+            end
+            A->>C: Error response
+        end
     end
-    
-    Q->>W: Consume message
-    W->>D: Persist event
-    W->>Q: ACK
-    W->>Q: NACK / route to DLQ on processing failure
 ```
 
-### Analytics Query
+Three stages matter. **Reserved** means Redis recorded the key. **Published** means the send call returned normally, without implying a broker confirmation. **Persisted** means the database transaction committed.
+
+Redis failures currently allow publishing to continue. A failed send triggers best-effort deletion of any reservation created by the publisher. If persistence fails after the send, an existing reservation remains. A client retry with the same key may receive `202` without republishing until the reservation expires. Recovery of dead-lettered messages is a separate operational concern.
+
+### Analytics Query (planned)
+
+The following query cache and aggregation endpoint are proposed and are not part of the current API.
 
 ```mermaid
 sequenceDiagram
@@ -176,18 +127,15 @@ sequenceDiagram
     participant A as API
     participant R as Redis
     participant D as PostgreSQL
-    
-    C->>A: GET /analytics + JWT
-    A->>A: Validate JWT
-    A->>A: Extract workspace_id
-    A->>R: Check cache (query hash)
+    C->>A: GET /analytics
+    A->>R: Check query cache
     alt Cache hit
-        R->>A: Return cached result
-        A->>C: 200 OK (cached)
+        R->>A: Cached result
+        A->>C: 200 OK
     else Cache miss
-        A->>D: Query aggregations (filtered by workspace_id)
+        A->>D: Query hourly aggregations
         D->>A: Result set
-        A->>R: Cache result (TTL: 5min)
+        A->>R: Cache result
         A->>C: 200 OK
     end
 ```
@@ -227,133 +175,118 @@ graph LR
 
 ## Data Model
 
+The current entities use UUID identifiers. The aggregation table below is planned.
+
 ```mermaid
 erDiagram
     WORKSPACE ||--o{ PROJECT : contains
-    WORKSPACE ||--o{ MEMBERSHIP : has
-    USER ||--o{ MEMBERSHIP : belongs_to
-    PROJECT ||--o{ EVENT : receives
-    PROJECT ||--o{ API_KEY : has
+    WORKSPACE ||--o{ WORKSPACE_MEMBERSHIP : has
+    USER ||--o{ WORKSPACE_MEMBERSHIP : joins
     PROJECT ||--o{ PROJECT_MEMBERSHIP : has
-    EVENT ||--o{ AGGREGATION : rolls_up_to
-    
+    USER ||--o{ PROJECT_MEMBERSHIP : joins
+    PROJECT ||--o{ API_KEY : has
+    WORKSPACE ||--o{ EVENT : scopes
+    PROJECT ||--o{ EVENT : receives
+    WORKSPACE ||--o{ EVENT_AGGREGATION : groups
+    PROJECT ||--o{ EVENT_AGGREGATION : groups
+
     WORKSPACE {
-        bigint id PK
-        string name
+        uuid id PK
+        string name UK
         timestamp created_at
+        timestamp updated_at
     }
-    
     USER {
-        bigint id PK
+        uuid id PK
         string email UK
         string password_hash
         timestamp created_at
+        timestamp updated_at
     }
-    
-    MEMBERSHIP {
-        bigint id PK
-        bigint workspace_id FK
-        bigint user_id FK
+    WORKSPACE_MEMBERSHIP {
+        uuid id PK
+        uuid workspace_id FK
+        uuid user_id FK
         string role
-    }
-    
-    PROJECT {
-        bigint id PK
-        bigint workspace_id FK
-        string name
         timestamp created_at
     }
-
-    PROJECT_MEMBERSHIP {
-        bigint id PK
-        bigint project_id FK
-        bigint user_id FK
-        string role
+    PROJECT {
+        uuid id PK
+        uuid workspace_id FK
+        string name
+        timestamp created_at
+        timestamp updated_at
     }
-    
+    PROJECT_MEMBERSHIP {
+        uuid id PK
+        uuid project_id FK
+        uuid user_id FK
+        string role
+        timestamp created_at
+    }
     API_KEY {
-        bigint id PK
-        bigint project_id FK
+        uuid id PK
+        uuid project_id FK
         string key_hash UK
         timestamp created_at
     }
-    
     EVENT {
-        bigint id PK
-        bigint workspace_id FK
-        bigint project_id FK
-        string idempotency_key UK
+        uuid id PK
+        uuid workspace_id FK
+        uuid project_id FK
+        string idempotency_key
+        string type
         jsonb payload
-        timestamp event_time
-        timestamp ingested_at
+        timestamp timestamp
     }
-    
-    AGGREGATION {
-        bigint id PK
-        bigint workspace_id FK
-        bigint project_id FK
+    EVENT_AGGREGATION {
+        uuid id PK
+        uuid workspace_id FK
+        uuid project_id FK
         timestamp hour_bucket
         string event_type
         bigint count
     }
 ```
 
----
+Event idempotency is unique on `(workspace_id, idempotency_key)`. Workspace and project memberships are unique per user and respective workspace or project.
+
+`EVENT_AGGREGATION` is a proposed rollup grouped by workspace, project, event type, and hour. It summarizes multiple events and is not a direct child of an individual event.
 
 ## Failure Analysis
 
-### What Fails First?
-**Answer:** PostgreSQL writes at ~2000 events/sec
+### Current behavior
 
-**Evidence:**
-- Single-threaded writes (even with connection pool)
-- Disk I/O becomes bottleneck
-- HikariCP max pool size (10) limits concurrent writes
+- **RabbitMQ send fails** — The publisher attempts to delete its Redis reservation and rethrows. A typical unhandled AMQP exception reaches the generic HTTP 500 handler.
+- **Redis unavailable** — The publisher proceeds without a reservation. The database uniqueness constraint still applies.
+- **PostgreSQL or processing failure** — The consumer negatively acknowledges the message without requeueing. The configured dead-letter route sends it to the DLQ. The reservation can remain until expiry.
+- **Duplicate persistence** — The consumer acknowledges an identified idempotency constraint violation. Other integrity violations are rejected without requeueing.
+- **Consumer disconnects** — RabbitMQ can redeliver unacknowledged messages. A crash after database commit and before acknowledgment can cause a duplicate delivery.
 
-**Solutions (in order of complexity):**
-1. **Batch inserts** (20 events/txn) → 5x throughput improvement
-2. **Read replicas** for analytics queries (offload SELECT traffic)
-3. **Partition by workspace_id** (horizontal sharding)
+Manual acknowledgment helps control redelivery. End-to-end delivery also depends on publish confirmation, broker durability, and recovery of failed messages. The current publisher does not establish a broker-confirmed delivery guarantee.
 
----
+### Proposed failure handling
 
-### Cascading Failure Prevention
+The following behaviors are future targets and require implementation and validation.
 
-**RabbitMQ down:**
-- API returns 503 Service Unavailable
-- Clients retry with exponential backoff
-- Health check fails → load balancer stops routing traffic
-
-**Redis down:**
-- Idempotency checks fall through to DB (slower, but functional)
-- Cache misses → all queries hit PostgreSQL (degraded performance)
-
-**PostgreSQL down:**
-- Messages queue in RabbitMQ (up to 10k buffered)
-- Consumers retry processing according to the configured retry policy
-- Messages that exceed the retry policy route to the Dead Letter Queue
-- API returns 503 after queue full
-
-**Worker crash:**
-- RabbitMQ redelivers unacknowledged messages
-- Other workers continue processing
-- No data loss (manual ACK only after DB commit)
+- Return `503` for unavailable publishing and apply client backoff.
+- Bound queue capacity and return `503` on overload before accepting more work.
+- Define retry and dead-letter policies for transient persistence failures.
+- Use readiness checks and a load balancer to stop routing traffic to unavailable instances.
 
 ---
 
 ## Trade-Offs
 
-| Decision | Benefit | Cost | When to Revisit |
-|----------|---------|------|------------------|
-| Async ingestion | Handles traffic spikes, decoupled architecture | Eventual consistency (1-2s delay) | If real-time confirmation required |
-| Pre-aggregations | Fast queries (50ms vs 5s) | 2x storage, hourly granularity | If minute-level precision needed |
-| Manual ACK | No message loss, explicit error handling | Complex retry logic | Never (correctness > simplicity) |
-| Single PostgreSQL | Simple operations, ACID guarantees | Write bottleneck at 2k/s | At 5k events/sec sustained |
-| Redis caching | 100x faster lookups (2ms vs 200ms) | Cache invalidation complexity | If consistency more critical than speed |
-| Docker Compose | Fast local dev, simple deployment | Not production-grade | When traffic exceeds single-host capacity |
-| RabbitMQ over Kafka | Simpler ops, sufficient throughput | Lower max throughput (10k vs 100k) | At 5k events/sec or need log compaction |
-
----
+| Decision | Benefit | Cost | When to revisit |
+|----------|---------|------|-----------------|
+| Async ingestion | Decouples request handling from persistence | Eventual consistency and recovery work | When synchronous confirmation is required |
+| Planned rollups | Potentially cheaper aggregate queries | Additional storage and delayed freshness | When finer-grained results are needed |
+| Manual ACK | Explicit message disposition and redelivery control | Duplicate handling and recovery complexity | When delivery requirements change |
+| Single PostgreSQL primary | Straightforward transactions | Write capacity must be measured | When write load exceeds tested capacity |
+| Redis idempotency | Avoids repeated publishes for reserved keys | Reservation can outlive failed processing | When recovery requirements change |
+| Docker Compose | Simple local setup | Single-host failure domain | When multi-host deployment is needed |
+| RabbitMQ | Fits queue-based asynchronous processing | Broker operations and recovery | When workload or replay requirements change |
 
 ## Deployment
 
@@ -367,7 +300,7 @@ curl http://localhost:8080/actuator/health
 ```
 
 **Why Docker Compose?**
-- Sufficient for 1k req/s (current load)
+- Provides a repeatable local environment. Capacity has not been validated.
 - Entire stack runs on single machine
 - Fast iteration (no K8s complexity)
 - Production-like environment locally
@@ -420,21 +353,19 @@ graph TB
         
         WPOD1 --> RDS
         WPOD2 --> RDS
-        WPOD1 --> ELASTICACHE
-        WPOD2 --> ELASTICACHE
         WPOD1 --> MQ
         WPOD2 --> MQ
         
         POD1 --> CW
         POD2 --> CW
-        POD1 --> PROM
-        POD2 --> PROM
-        PROM --> GRAF
+        PROM -->|Scrape metrics| POD1
+        PROM -->|Scrape metrics| POD2
+        GRAF -->|Query metrics| PROM
     end
 ```
 
 **Why Not K8s Yet?**
-- Docker Compose handles current load (1k req/s)
+- Local development does not require a Kubernetes cluster.
 - Premature optimization adds operational burden
 - Small team (1-2 engineers) → simplicity matters
 - K8s justified when horizontal scaling required
@@ -449,47 +380,30 @@ graph TB
 
 ## Scaling Strategy
 
-### Component Scaling
+### Proposed scaling approach
 
-| Component | Scaling Method | Trigger | Max Capacity |
-|-----------|---------------|---------|--------------|
-| API Pods | Horizontal (HPA) | CPU > 70% or RPS > 1000 | 10 pods |
-| Worker Pods | Horizontal (HPA) | Queue depth > 1000 | 20 pods |
-| PostgreSQL | Vertical + Read Replicas | CPU > 80% | 3 replicas |
-| Redis | Cluster Mode | Memory > 80% | 6 shards |
-| RabbitMQ | Cluster | Queue depth > 10000 | 3 nodes |
+No instance counts, throughput limits, or latency improvements have been validated. Use load tests and observed saturation to select thresholds.
 
-### What Changes at 10x Scale (20k events/sec)?
+| Component | Potential scaling method | Signals to evaluate |
+| --- | --- | --- |
+| API | Add application instances | Request latency, CPU, and request rate |
+| Consumers | Add consumer capacity | Queue depth, oldest-message age, and persistence latency |
+| PostgreSQL | Tune writes, then evaluate replicas for reads | Commit latency, connection use, and read load |
+| Redis | Evaluate replication or clustering | Memory use, latency, and availability |
+| RabbitMQ | Evaluate broker capacity and queue layout | Publish latency, backlog, and resource use |
 
-**Bottleneck:** PostgreSQL writes under the 20k events/sec target
+### At 10x the proposed sustained workload
 
-**Solutions:**
-1. **Partition RabbitMQ queues by workspace_id**
-   - Parallel processing across workers
-   - Reduces contention on single queue
-   - Implementation: Consistent hashing on workspace_id
+The planning scenario is 10,000 events/sec, ten times the proposed 1,000 events/sec baseline. The actual bottleneck is unknown until measured.
 
-2. **PostgreSQL sharding**
-   - Partition `events` table by workspace_id
-   - Each shard handles subset of tenants
-   - Requires application-level routing
+Potential options include batching writes, distributing queue traffic, and separating read workloads. Evaluate PostgreSQL table partitioning within one database separately from database sharding, which distributes data across databases and requires routing.
 
-3. **Redis cluster mode**
-   - Distribute cache across 6 shards
-   - Provides capacity above the current Redis deployment
-   - Automatic failover with Sentinel
-
-4. **Read replicas for analytics**
-   - Offload SELECT queries to replicas
-   - Primary handles writes only
-   - Replication lag: 1-2 seconds acceptable
-
----
+For Redis, Sentinel can manage failover for non-clustered replication. Redis Cluster has its own failover mechanism and distributes keys across shards. Choose the deployment model after measuring capacity and availability needs.
 
 ## Future Enhancements
 
 ### If Real-Time Analytics Required
-**Target gap:** Hourly aggregations (up to 1 hour delay)
+**Target gap:** Planned hourly aggregations would introduce a delay dependent on the schedule and job duration.
 
 **Solution:**
 1. **Kafka + ksqlDB** for streaming aggregations
@@ -497,7 +411,7 @@ graph TB
 3. **WebSocket API** to push updates to clients
 4. **Time-series DB** (TimescaleDB) for high-cardinality metrics
 
-**Trade-off:** 10x operational complexity for real-time capability
+**Trade-off:** Additional components and operational complexity. Evaluate against freshness requirements.
 
 ---
 

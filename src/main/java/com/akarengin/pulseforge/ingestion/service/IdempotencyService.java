@@ -20,7 +20,7 @@ public class IdempotencyService {
     // Full idempotency (returning same response) is unnecessary for fire-and-forget 202 contracts.
     public boolean checkAndSet(UUID workspaceId, String idempotencyKey) {
         String key = buildKey(workspaceId, idempotencyKey);
-        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, "1", Duration.ofHours(TTL_SECONDS)));
+        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(TTL_SECONDS)));
     }
 
     public void delete(UUID workspaceId, String idempotencyKey) {
