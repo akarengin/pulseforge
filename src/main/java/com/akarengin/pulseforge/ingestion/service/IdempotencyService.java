@@ -14,6 +14,7 @@ public class IdempotencyService {
 
     private final RedisTemplate<String, String> redisTemplate;
     private static final long TTL_SECONDS = 3600;
+    private static final Duration PENDING_TTL = Duration.ofSeconds(30);
     private static final String PREFIX = "idempotency";
 
     private static final String PENDING = "pending";
@@ -21,7 +22,7 @@ public class IdempotencyService {
 
     public boolean checkAndSet(UUID workspaceId, String idempotencyKey) {
         String key = buildKey(workspaceId, idempotencyKey);
-        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, PENDING, Duration.ofSeconds(TTL_SECONDS)));
+        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, PENDING, PENDING_TTL));
     }
 
     public boolean isConfirmed(UUID workspaceId, String idempotencyKey) {
@@ -29,11 +30,21 @@ public class IdempotencyService {
     }
 
     public void markConfirmed(UUID workspaceId, String idempotencyKey) {
-        try {
-            redisTemplate.opsForValue().setIfPresent(buildKey(workspaceId, idempotencyKey), CONFIRMED,
-                    Duration.ofSeconds(TTL_SECONDS));
-        } catch (RuntimeException e) {
-            log.warn("Failed to mark reservation confirmed", e);
+        String key = buildKey(workspaceId, idempotencyKey);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                Boolean updated = redisTemplate.opsForValue().setIfPresent(key, CONFIRMED,
+                        Duration.ofSeconds(TTL_SECONDS));
+                if (!Boolean.TRUE.equals(updated)) {
+                    log.warn("Reservation no longer present when marking confirmed: {}", key);
+                }
+                return;
+            } catch (RuntimeException e) {
+                if (attempt == 1) {
+                    // The short pending TTL allows recovery if Redis remains unavailable.
+                    log.warn("Failed to mark reservation confirmed after retry: {}", key, e);
+                }
+            }
         }
     }
 

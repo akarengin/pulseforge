@@ -2,6 +2,7 @@ package com.akarengin.pulseforge.ingestion.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
@@ -27,14 +28,14 @@ class IdempotencyServiceTest {
     private IdempotencyService idempotencyService;
 
     @Test
-    void checkAndSet_usesOneHourTtl() {
+    void checkAndSet_usesShortPendingTtl() {
         UUID workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
         String key = "idempotency:" + workspaceId + ":event-1";
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.setIfAbsent(key, "pending", Duration.ofHours(1))).thenReturn(true);
+        when(valueOperations.setIfAbsent(key, "pending", Duration.ofSeconds(30))).thenReturn(true);
 
         assertThat(idempotencyService.checkAndSet(workspaceId, "event-1")).isTrue();
-        verify(valueOperations).setIfAbsent(key, "pending", Duration.ofHours(1));
+        verify(valueOperations).setIfAbsent(key, "pending", Duration.ofSeconds(30));
     }
 
     @Test
@@ -42,8 +43,35 @@ class IdempotencyServiceTest {
         UUID workspaceId = UUID.randomUUID();
         String key = "idempotency:" + workspaceId + ":event-1";
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.setIfAbsent(key, "pending", Duration.ofHours(1))).thenReturn(false);
+        when(valueOperations.setIfAbsent(key, "pending", Duration.ofSeconds(30))).thenReturn(false);
 
         assertThat(idempotencyService.checkAndSet(workspaceId, "event-1")).isFalse();
+    }
+
+    @Test
+    void markConfirmed_retriesAfterRedisFailure() {
+        UUID workspaceId = UUID.randomUUID();
+        String key = "idempotency:" + workspaceId + ":event-1";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfPresent(key, "confirmed", Duration.ofHours(1)))
+                .thenThrow(new RuntimeException("Redis unavailable"))
+                .thenReturn(true);
+
+        idempotencyService.markConfirmed(workspaceId, "event-1");
+
+        verify(valueOperations, times(2)).setIfPresent(key, "confirmed", Duration.ofHours(1));
+    }
+
+    @Test
+    void markConfirmed_stopsAfterRetryWhenRedisRemainsUnavailable() {
+        UUID workspaceId = UUID.randomUUID();
+        String key = "idempotency:" + workspaceId + ":event-1";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfPresent(key, "confirmed", Duration.ofHours(1)))
+                .thenThrow(new RuntimeException("Redis unavailable"));
+
+        idempotencyService.markConfirmed(workspaceId, "event-1");
+
+        verify(valueOperations, times(2)).setIfPresent(key, "confirmed", Duration.ofHours(1));
     }
 }
