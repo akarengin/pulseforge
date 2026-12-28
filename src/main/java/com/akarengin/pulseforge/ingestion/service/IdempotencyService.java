@@ -16,11 +16,25 @@ public class IdempotencyService {
     private static final long TTL_SECONDS = 3600;
     private static final String PREFIX = "idempotency";
 
-    // Implements dedup semantics for async ingestion: "seen this key, skip it."
-    // Full idempotency (returning same response) is unnecessary for fire-and-forget 202 contracts.
+    private static final String PENDING = "pending";
+    private static final String CONFIRMED = "confirmed";
+
     public boolean checkAndSet(UUID workspaceId, String idempotencyKey) {
         String key = buildKey(workspaceId, idempotencyKey);
-        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, "1", Duration.ofSeconds(TTL_SECONDS)));
+        return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, PENDING, Duration.ofSeconds(TTL_SECONDS)));
+    }
+
+    public boolean isConfirmed(UUID workspaceId, String idempotencyKey) {
+        return CONFIRMED.equals(redisTemplate.opsForValue().get(buildKey(workspaceId, idempotencyKey)));
+    }
+
+    public void markConfirmed(UUID workspaceId, String idempotencyKey) {
+        try {
+            redisTemplate.opsForValue().setIfPresent(buildKey(workspaceId, idempotencyKey), CONFIRMED,
+                    Duration.ofSeconds(TTL_SECONDS));
+        } catch (RuntimeException e) {
+            log.warn("Failed to mark reservation confirmed", e);
+        }
     }
 
     public void delete(UUID workspaceId, String idempotencyKey) {

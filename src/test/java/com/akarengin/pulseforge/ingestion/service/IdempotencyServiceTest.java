@@ -31,10 +31,10 @@ class IdempotencyServiceTest {
         UUID workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
         String key = "idempotency:" + workspaceId + ":event-1";
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.setIfAbsent(key, "1", Duration.ofHours(1))).thenReturn(true);
+        when(valueOperations.setIfAbsent(key, "pending", Duration.ofHours(1))).thenReturn(true);
 
         assertThat(idempotencyService.checkAndSet(workspaceId, "event-1")).isTrue();
-        verify(valueOperations).setIfAbsent(key, "1", Duration.ofHours(1));
+        verify(valueOperations).setIfAbsent(key, "pending", Duration.ofHours(1));
     }
 
     @Test
@@ -42,7 +42,7 @@ class IdempotencyServiceTest {
         UUID workspaceId = UUID.randomUUID();
         String key = "idempotency:" + workspaceId + ":event-1";
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.setIfAbsent(key, "1", Duration.ofHours(1))).thenReturn(false);
+        when(valueOperations.setIfAbsent(key, "pending", Duration.ofHours(1))).thenReturn(false);
 
         assertThat(idempotencyService.checkAndSet(workspaceId, "event-1")).isFalse();
     }

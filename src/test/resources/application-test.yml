@@ -15,20 +15,6 @@ spring:
   rabbitmq:
     host: localhost
     port: 5672
-<<<<<<< HEAD
-    username: pulseforge
-    password: pulseforge_dev_password
-
-  autoconfigure:
-    exclude:
-      - org.springframework.boot.autoconfigure.data.redis.RedisAutoConfiguration
-      - org.springframework.boot.autoconfigure.data.redis.RedisRepositoriesAutoConfiguration
-
-management:
-  health:
-    redis:
-      enabled: false
-=======
     listener:
       simple:
         auto-startup: false
@@ -37,4 +23,3 @@ management:
     # WARNING: This secret is for testing only. Do NOT use in production or commit to public repositories.
     secret: Ip4Ct7uegTZgBZLAucn8Dkf0BH0dHL/+L39v+msHXZs=
     expiration: 900000 # milliseconds
->>>>>>> origin/main

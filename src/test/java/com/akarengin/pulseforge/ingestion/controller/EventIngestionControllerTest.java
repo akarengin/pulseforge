@@ -18,6 +18,7 @@ import com.akarengin.pulseforge.ingestion.dto.EventResponse;
 import com.akarengin.pulseforge.ingestion.entity.Event;
 import com.akarengin.pulseforge.ingestion.mapper.EventMapper;
 import com.akarengin.pulseforge.ingestion.service.EventPublisher;
+import com.akarengin.pulseforge.ingestion.service.PublishUnavailableException;
 import com.akarengin.pulseforge.ingestion.service.EventQueryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -82,6 +83,20 @@ class EventIngestionControllerTest {
                                                 && eventMessage.projectId().equals(projectId)
                                                 && eventMessage.type().equals("user_login")
                                                 && eventMessage.payload().equals(Map.of("userId", 123))));
+        }
+
+        @Test
+        void createEvent_whenPublishUnavailable_returns503() throws Exception {
+                var workspaceId = UUID.randomUUID();
+                var projectId = UUID.randomUUID();
+                var request = new EventRequest("click", Map.of("button", "submit"), "key-1");
+                org.mockito.Mockito.doThrow(new PublishUnavailableException("Timed out",
+                                PublishUnavailableException.Outcome.UNKNOWN))
+                                .when(eventPublisher).publishEvent(any());
+                mockMvc.perform(post("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(request)))
+                                .andExpect(status().isServiceUnavailable());
         }
 
         @Test
