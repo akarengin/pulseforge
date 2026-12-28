@@ -18,6 +18,7 @@ spring:
     locations: classpath:db/migration
 
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
     show-sql: false
@@ -56,6 +57,10 @@ spring:
       name: admin
       password: admin
 
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration: ${JWT_EXPIRATION:900000}
+
 management:
   endpoints:
     web:
@@ -76,3 +81,9 @@ logging:
     org.springframework.security: DEBUG
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss} - %logger{36} - %msg%n"
+    
+springdoc:
+  api-docs:
+    enabled: true
+  swagger-ui:
+    enabled: true

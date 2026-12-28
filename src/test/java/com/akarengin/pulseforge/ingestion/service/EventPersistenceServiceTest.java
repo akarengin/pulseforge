@@ -30,71 +30,74 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class EventPersistenceServiceTest {
 
-    @Mock
-    private EventRepository eventRepository;
+        @Mock
+        private EventRepository eventRepository;
 
-    @Mock
-    private WorkspaceService workspaceService;
+        @Mock
+        private WorkspaceService workspaceService;
 
-    @Mock
-    private ProjectService projectService;
+        @Mock
+        private ProjectService projectService;
 
-    @Mock
-    private EventMapper eventMapper;
+        @Mock
+        private EventMapper eventMapper;
 
-    @InjectMocks
-    private EventPersistenceService eventPersistenceService;
+        @InjectMocks
+        private EventPersistenceService eventPersistenceService;
 
-    @Captor
-    private ArgumentCaptor<Event> eventCaptor;
+        @Captor
+        private ArgumentCaptor<Event> eventCaptor;
 
-    @Test
-    void persist_buildsAndSavesEvent() throws IOException {
-        EventRequest request = new EventRequest("user_login", Map.of("userId", 123));
+        @Test
+        void persist_buildsAndSavesEvent() throws IOException {
+                EventRequest request = new EventRequest("user_login", Map.of("userId", 123), "dedup-key-test");
 
-        var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        
-        Workspace workspace = Workspace.builder().id(workspaceId).build();
-        Project project = Project.builder().id(projectId).build();
-        
-        when(workspaceService.getWorkspaceById(workspaceId)).thenReturn(Optional.of(workspace));
-        when(projectService.getProject(workspaceId, projectId)).thenReturn(project);
-        
-        Event mappedEvent = Event.builder().type("user_login").payload(Map.of("userId", 123)).build();
-        when(eventMapper.toEntity(eq(request), any(Workspace.class), any(Project.class))).thenReturn(mappedEvent);
-        when(eventRepository.save(any(Event.class))).thenAnswer(invocation -> invocation.getArgument(0));
+                var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+                var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
 
-        Event result = eventPersistenceService.persist(workspaceId, projectId, request);
+                Workspace workspace = Workspace.builder().id(workspaceId).build();
+                Project project = Project.builder().id(projectId).build();
 
-        verify(eventRepository).save(eventCaptor.capture());
-        Event saved = eventCaptor.getValue();
+                when(workspaceService.getWorkspaceById(workspaceId)).thenReturn(Optional.of(workspace));
+                when(projectService.getProject(workspaceId, projectId)).thenReturn(project);
 
-        assertThat(saved.getType()).isEqualTo("user_login");
-        assertThat(saved.getPayload()).isEqualTo(Map.of("userId", 123));
-        assertThat(result).isEqualTo(saved);
-    }
+                Event mappedEvent = Event.builder().type("user_login").payload(Map.of("userId", 123)).build();
+                when(eventMapper.toEntity(eq(request), any(Workspace.class), any(Project.class)))
+                                .thenReturn(mappedEvent);
+                when(eventRepository.saveAndFlush(any(Event.class)))
+                                .thenAnswer(invocation -> invocation.getArgument(0));
 
-    @Test
-    void persist_whenRepositoryFails_throwsException() throws IOException {
-        EventRequest request = new EventRequest("user_login", Map.of("userId", 123));
+                Event result = eventPersistenceService.persist(workspaceId, projectId, request);
 
-        var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        
-        Workspace workspace = Workspace.builder().id(workspaceId).build();
-        Project project = Project.builder().id(projectId).build();
-        
-        when(workspaceService.getWorkspaceById(workspaceId)).thenReturn(Optional.of(workspace));
-        when(projectService.getProject(workspaceId, projectId)).thenReturn(project);
-        
-        Event mappedEvent = Event.builder().type("user_login").payload(Map.of("userId", 123)).build();
-        when(eventMapper.toEntity(eq(request), any(Workspace.class), any(Project.class))).thenReturn(mappedEvent);
-        when(eventRepository.save(any(Event.class))).thenThrow(new RuntimeException("Database error"));
+                verify(eventRepository).saveAndFlush(eventCaptor.capture());
+                Event saved = eventCaptor.getValue();
 
-        assertThatThrownBy(() -> eventPersistenceService.persist(workspaceId, projectId, request))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessage("Database error");
-    }
+                assertThat(saved.getType()).isEqualTo("user_login");
+                assertThat(saved.getPayload()).isEqualTo(Map.of("userId", 123));
+                assertThat(result).isEqualTo(saved);
+        }
+
+        @Test
+        void persist_whenRepositoryFails_throwsException() throws IOException {
+                EventRequest request = new EventRequest("user_login", Map.of("userId", 123), "dedup-key-test");
+
+                var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+                var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+
+                Workspace workspace = Workspace.builder().id(workspaceId).build();
+                Project project = Project.builder().id(projectId).build();
+
+                when(workspaceService.getWorkspaceById(workspaceId)).thenReturn(Optional.of(workspace));
+                when(projectService.getProject(workspaceId, projectId)).thenReturn(project);
+
+                Event mappedEvent = Event.builder().type("user_login").payload(Map.of("userId", 123)).build();
+                when(eventMapper.toEntity(eq(request), any(Workspace.class), any(Project.class)))
+                                .thenReturn(mappedEvent);
+                when(eventRepository.saveAndFlush(any(Event.class))).thenThrow(new RuntimeException("Database error"));
+
+                assertThatThrownBy(() -> eventPersistenceService.persist(workspaceId, projectId, request))
+                                .isInstanceOf(RuntimeException.class)
+                                .hasMessage("Database error");
+        }
 
 }

@@ -10,10 +10,16 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.akarengin.pulseforge.common.security.ApiKeyValidator;
+import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
+import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
+import com.akarengin.pulseforge.common.security.UserPrincipal;
 import com.akarengin.pulseforge.project.dto.ProjectRequest;
 import com.akarengin.pulseforge.project.dto.ProjectResponse;
 import com.akarengin.pulseforge.project.entity.Project;
 import com.akarengin.pulseforge.project.mapper.ProjectMapper;
+import com.akarengin.pulseforge.project.service.ProjectMembershipService;
 import com.akarengin.pulseforge.project.service.ProjectService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
@@ -24,10 +30,15 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.junit.jupiter.api.AfterEach;
 
 @WebMvcTest(ProjectController.class)
+@ActiveProfiles("test")
 @AutoConfigureMockMvc(addFilters = false)
 class ProjectControllerTest {
 
@@ -41,7 +52,28 @@ class ProjectControllerTest {
     private ProjectService projectService;
 
     @MockitoBean
+    private ProjectMembershipService projectMembershipService;
+
+    @MockitoBean
     private ProjectMapper projectMapper;
+
+    // Security filter dependencies — needed so Spring can instantiate filter @Components
+    @MockitoBean
+    private JwtService jwtService;
+
+    @MockitoBean
+    private JwtUserLookup jwtUserLookup;
+
+    @MockitoBean
+    private ApiKeyValidator apiKeyValidator;
+
+    @MockitoBean
+    private SecurityErrorWriter securityErrorWriter;
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
+    }
 
     @Test
     void createProject_returns201() throws Exception {
@@ -65,10 +97,16 @@ class ProjectControllerTest {
     @Test
     void getProjects_returnsList() throws Exception {
         UUID workspaceId = UUID.randomUUID();
-        ProjectResponse response = new ProjectResponse(UUID.randomUUID(), workspaceId, "P1", Instant.now(), Instant.now());
+        UUID userId = UUID.randomUUID();
+        UUID projectId = UUID.randomUUID();
+        Project project = Project.builder().id(projectId).name("P1").build();
+        ProjectResponse response = new ProjectResponse(projectId, workspaceId, "P1", Instant.now(), Instant.now());
+        UserPrincipal principal = new UserPrincipal(userId, "user@example.com");
 
-        when(projectService.getProjectsByWorkspace(workspaceId)).thenReturn(List.of());
-        when(projectMapper.toResponseList(any())).thenReturn(List.of(response));
+        when(projectService.getProjectsVisibleTo(workspaceId, userId)).thenReturn(List.of(project));
+        when(projectMapper.toResponseList(List.of(project))).thenReturn(List.of(response));
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(principal, null, List.of()));
 
         mockMvc.perform(get("/api/workspaces/" + workspaceId + "/projects"))
                 .andExpect(status().isOk())

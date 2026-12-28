@@ -1,196 +1,179 @@
 # PulseForge
 
-Production-grade, multi-tenant event ingestion and analytics platform.
+![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)
+![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.10-6DB33F?logo=springboot&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+![RabbitMQ](https://img.shields.io/badge/RabbitMQ-3.13-FF6600?logo=rabbitmq&logoColor=white)
+
+PulseForge is a multi-tenant event ingestion and querying backend. Applications submit events to a workspace and project, and the backend processes them asynchronously for later retrieval.
+
+## Features
+
+- User registration and login
+- Workspace and project management with separate membership roles
+- Project API keys for event ingestion
+- RabbitMQ publishing and consumption with manual acknowledgments and a dead-letter queue
+- Redis idempotency checks backed by a PostgreSQL uniqueness constraint
+- Event retrieval by workspace, project, and event type
+- Spring Boot Actuator health and metrics endpoints
+- OpenAPI documentation with Swagger UI
+- Flyway migrations and Testcontainers integration tests
 
 ## Architecture
 
-### System Overview
-
-```
-┌─────────────┐
-│   Clients   │
-└──────┬──────┘
-       │ HTTP (JWT/API Key)
-       ▼
-┌─────────────────────────────────────────┐
-│         Spring Boot Application         │
-│  ┌────────────┐      ┌───────────────┐ │
-│  │ Ingestion  │──┬──▶│   RabbitMQ    │ │
-│  │    API     │  │   │   Publisher   │ │
-│  └────────────┘  │   └───────────────┘ │
-│                  │                      │
-│  ┌────────────┐  │   ┌───────────────┐ │
-│  │ Analytics  │  └──▶│     Redis     │ │
-│  │    API     │      │  (Cache/Rate) │ │
-│  └────────────┘      └───────────────┘ │
-└─────────────────────────────────────────┘
-       │                      ▲
-       │ Async                │ Consume
-       ▼                      │
-┌──────────────┐      ┌───────────────┐
-│   RabbitMQ   │─────▶│    Worker     │
-│    Queue     │      │   Service     │
-└──────────────┘      └───────┬───────┘
-                              │ Persist
-                              ▼
-                      ┌───────────────┐
-                      │  PostgreSQL   │
-                      │ (Events/Aggs) │
-                      └───────────────┘
+```mermaid
+flowchart LR
+    Client[Client application] --> API[Spring Boot REST API]
+    API -->|Management and event queries| DB[(PostgreSQL)]
+    API --> Publisher[Event publisher]
+    Publisher -->|Idempotency check| Redis[(Redis)]
+    Publisher --> Queue[(RabbitMQ)]
+    Queue --> Consumer[Event consumer]
+    Consumer -->|Persist event| DB
+    Consumer -->|ACK or NACK| Queue
 ```
 
-### Data Flow
+The API and RabbitMQ consumer run in the same Spring Boot application. Ingestion returns `202 Accepted` after publishing. The consumer writes the event to PostgreSQL and acknowledges the message after persistence. Duplicate deliveries are acknowledged, and other processing failures are rejected for dead-lettering.
 
-**Ingestion Path:**
-1. Client sends event with API key → `POST /v1/ingest`
-2. Controller validates, publishes to RabbitMQ → `202 Accepted`
-3. Worker consumes, checks idempotency (Redis), persists to PostgreSQL
-4. Scheduled job aggregates raw events into hourly rollups
+Redis checks idempotency keys before publishing. If Redis is unavailable, publishing continues and the database uniqueness constraint remains the final duplicate check.
 
-**Analytics Path:**
-1. Client queries with JWT → `GET /analytics`
-2. Check Redis cache → hit: return immediately
-3. Cache miss → query PostgreSQL aggregations → populate cache → return
+See [architecture.md](./architecture.md) for the target architecture and future plans.
 
-### Multi-Tenancy
+## Technology stack
 
-- **Workspace**: Tenant boundary (isolated data, users, projects)
-- **Row-level filtering**: All queries filtered by `workspace_id`
-- **RBAC**: Membership entity links users to workspaces with roles
-- **Security**: Extract workspace from JWT/API key, enforce at repository layer
+| Area | Technology |
+| --- | --- |
+| Runtime | Java 21, Spring Boot 3.5.10 |
+| Web and persistence | Spring MVC, Spring Data JPA, Hibernate |
+| API documentation | springdoc-openapi, Swagger UI |
+| Data | PostgreSQL 16, Flyway |
+| Messaging | RabbitMQ 3.13 |
+| Idempotency | Redis 7, PostgreSQL |
+| Identity and roles | Spring Security, JWT, project API keys |
+| Testing | JUnit 5, Spring Boot Test, Testcontainers, ArchUnit |
+| Local infrastructure | Docker Compose |
 
-### Key Components
-
-| Layer | Responsibility | Technologies |
-|-------|---------------|--------------|
-| **API** | HTTP endpoints, validation, auth | Spring MVC, Spring Security |
-| **Service** | Business logic, orchestration | Spring transactions, caching |
-| **Repository** | Data access, tenant filtering | Spring Data JPA, Flyway |
-| **Messaging** | Async processing, reliability | RabbitMQ, manual acks, DLQ |
-| **Caching** | Performance, deduplication | Redis, Lettuce, cache-aside |
-| **Observability** | Metrics, logs, traces | Actuator, Prometheus, SLF4J |
-
-### Reliability Patterns
-
-- **Idempotency**: Redis deduplication + DB unique constraint
-- **Retry logic**: Exponential backoff with `@Retryable`
-- **Dead letter queue**: Failed messages routed to DLQ for replay
-- **Manual acks**: Messages only removed after successful processing
-- **Connection pooling**: HikariCP (PostgreSQL), Lettuce (Redis)
-
-### Performance Optimizations
-
-- **Batch processing**: Hibernate batch inserts (size: 20)
-- **Query caching**: Redis with TTL-based invalidation
-- **Async ingestion**: Decouple write path from processing
-- **Aggregations**: Pre-computed hourly rollups for fast queries
-- **Rate limiting**: Token bucket per tenant (Redis-backed)
-
-## Tech Stack
-
-- **Runtime**: Java 21, Spring Boot 3.5.10
-- **Database**: PostgreSQL 16 (HikariCP pooling)
-- **Cache**: Redis 7 (Lettuce client)
-- **Messaging**: RabbitMQ 3.13
-- **Observability**: Micrometer, Prometheus, Grafana
-- **Testing**: JUnit 5, Testcontainers, k6
-
-## Quick Start
+## Getting started
 
 ### Prerequisites
-- Java 21
-- Docker & Docker Compose
 
-### Run Infrastructure
+- Java 21
+- Docker with Docker Compose
+
+### 1. Start infrastructure
+
 ```bash
-docker-compose up -d
+docker compose up -d
 ```
 
-### Run Application
+Compose starts PostgreSQL, Redis, and RabbitMQ. The RabbitMQ management UI is available at `http://localhost:15672`.
+
+### 2. Configure and run the application
+
+Review [application.yml](./src/main/resources/application.yml) for the application settings and supply the required environment values before starting.
+
+On Windows PowerShell
+
+```powershell
+.\mvnw.cmd spring-boot:run
+```
+
+On macOS or Linux
+
 ```bash
 ./mvnw spring-boot:run
 ```
 
-### Verify
+### 3. Check health
+
 ```bash
 curl http://localhost:8080/actuator/health
 ```
 
-## Project Structure
+The application defaults to `http://localhost:8080`. Flyway applies database migrations at startup.
 
-```
-src/main/java/com/akarengin/pulseforge/
-├── controller/     # REST endpoints
-├── service/        # Business logic
-├── repository/     # Data access
-├── entity/         # JPA entities
-├── config/         # Spring configuration
-├── security/       # Auth filters
-└── messaging/      # RabbitMQ consumers
+To stop the local infrastructure
 
-src/main/resources/
-├── application.yml         # Configuration
-└── db/migration/          # Flyway migrations
-```
-
-## Development
-
-### Build
 ```bash
-./mvnw clean package
+docker compose down
 ```
 
-### Test
+## API overview
+
+After starting the application, open [Swagger UI](http://localhost:8080/swagger-ui.html) to explore the API. The [OpenAPI JSON specification](http://localhost:8080/v3/api-docs) is also available for API tooling.
+
+Management operations use JWTs. Event ingestion also supports project API keys.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| POST | `/api/users` | Register a user |
+| POST | `/auth/login` | Log in |
+| POST | `/api/workspaces` | Create a workspace |
+| GET | `/api/workspaces/{workspaceId}` | Retrieve a workspace |
+| GET, POST | `/api/workspaces/{workspaceId}/members` | List or add workspace members |
+| PUT, DELETE | `/api/workspaces/{workspaceId}/members/{userId}` | Update or remove a workspace member |
+| GET, POST | `/api/workspaces/{workspaceId}/projects` | List or create projects |
+| GET, DELETE | `/api/workspaces/{workspaceId}/projects/{projectId}` | Retrieve or delete a project |
+| GET, POST | `/api/workspaces/{workspaceId}/projects/{projectId}/members` | List or add project members |
+| PUT, DELETE | `/api/workspaces/{workspaceId}/projects/{projectId}/members/{userId}` | Update or remove a project member |
+| POST | `/api/workspaces/{workspaceId}/projects/{projectId}/api-keys` | Create a project API key |
+| DELETE | `/api/workspaces/{workspaceId}/projects/{projectId}/api-keys/{keyId}` | Delete a project API key |
+| GET, POST | `/api/workspaces/{workspaceId}/projects/{projectId}/events` | Query or ingest events |
+
+Event queries also accept the `type` query parameter. A user must belong to the workspace before being added to one of its projects.
+
+### Event request body
+
+Send a JSON object to the events endpoint. The `payload` field is an object, and `idempotencyKey` identifies the event within the workspace.
+
+```json
+{
+  "type": "checkout.completed",
+  "payload": {
+    "amount": 2999,
+    "currency": "USD"
+  },
+  "idempotencyKey": "checkout-123"
+}
+```
+
+Event persistence is asynchronous, so a newly accepted event may not appear in query results immediately.
+
+## Testing
+
+Run the test suite with Docker available for Testcontainers
+
 ```bash
 ./mvnw test
 ```
 
-### Database Migrations
-```bash
-./mvnw flyway:migrate
+On Windows PowerShell
+
+```powershell
+.\mvnw.cmd test
 ```
 
-## Design Decisions
+The suite includes controller and service tests, architecture checks, and integration tests using PostgreSQL, Redis, and RabbitMQ containers.
 
-### Why RabbitMQ?
-- Decouples ingestion from processing (handles traffic spikes)
-- Guaranteed delivery with manual acknowledgment
-- Dead letter queue for failure handling
+## Project layout
 
-### Why Redis?
-- Sub-millisecond API key lookups (high read, low write)
-- Distributed idempotency checks across instances
-- Token bucket rate limiting with atomic operations
+```text
+src/main/java/com/akarengin/pulseforge/
+├── common/       # Shared entities, exceptions and application components
+├── ingestion/    # Event API, publishing, queries and persistence
+├── processing/   # RabbitMQ consumer
+├── project/      # Projects, memberships and API keys
+├── user/         # User registration and login
+└── workspace/    # Workspaces and memberships
 
-### Why Flyway?
-- Version-controlled schema changes
-- Prevents drift between environments
-- Explicit migrations (no auto-DDL in production)
+src/main/resources/
+├── application.yml
+└── db/migration/ # Flyway migrations
 
-### Why Hibernate `validate`?
-- Production-safe (won't modify schema)
-- Forces explicit Flyway migrations
-- Catches entity/schema mismatches at startup
+src/test/         # Unit and integration tests
+```
 
-## Scalability
+## Current scope
 
-- **Horizontal**: Stateless app instances behind load balancer
-- **Database**: Read replicas for analytics, write to primary
-- **Redis**: Cluster mode for distributed caching
-- **RabbitMQ**: Clustered with mirrored queues
-- **Workers**: Scale independently based on queue depth
-
-## Observability
-
-- **Metrics**: `/actuator/prometheus` (ingestion rate, latency, errors)
-- **Health**: `/actuator/health` (DB, Redis, RabbitMQ connectivity)
-- **Logs**: Structured JSON with correlation IDs and tenant context
-- **Tracing**: OpenTelemetry spans across ingestion flow
-
-## Security
-
-- **Authentication**: JWT (user APIs), API keys (ingestion)
-- **Authorization**: RBAC via workspace membership
-- **Secrets**: BCrypt hashing for passwords and API keys
-- **Validation**: Bean Validation on all inputs
-- **Rate limiting**: Per-tenant token bucket
+The backend provides event retrieval. Aggregated analytics endpoints, dashboards, and a separate worker deployment are not implemented. Prometheus export is configured, but the Prometheus registry dependency is not declared in the build. Correlation IDs are not currently implemented.

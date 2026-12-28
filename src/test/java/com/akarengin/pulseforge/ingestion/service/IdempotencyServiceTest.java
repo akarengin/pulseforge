@@ -1,0 +1,49 @@
+package com.akarengin.pulseforge.ingestion.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import java.time.Duration;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.core.ValueOperations;
+
+@ExtendWith(MockitoExtension.class)
+class IdempotencyServiceTest {
+
+    @Mock
+    private RedisTemplate<String, String> redisTemplate;
+
+    @Mock
+    private ValueOperations<String, String> valueOperations;
+
+    @InjectMocks
+    private IdempotencyService idempotencyService;
+
+    @Test
+    void checkAndSet_usesOneHourTtl() {
+        UUID workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        String key = "idempotency:" + workspaceId + ":event-1";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(key, "1", Duration.ofHours(1))).thenReturn(true);
+
+        assertThat(idempotencyService.checkAndSet(workspaceId, "event-1")).isTrue();
+        verify(valueOperations).setIfAbsent(key, "1", Duration.ofHours(1));
+    }
+
+    @Test
+    void checkAndSet_returnsFalseWhenKeyAlreadyExists() {
+        UUID workspaceId = UUID.randomUUID();
+        String key = "idempotency:" + workspaceId + ":event-1";
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.setIfAbsent(key, "1", Duration.ofHours(1))).thenReturn(false);
+
+        assertThat(idempotencyService.checkAndSet(workspaceId, "event-1")).isFalse();
+    }
+}

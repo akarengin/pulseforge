@@ -9,6 +9,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.akarengin.pulseforge.common.security.ApiKeyValidator;
+import com.akarengin.pulseforge.common.security.JwtService;
+import com.akarengin.pulseforge.common.security.JwtUserLookup;
+import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.ingestion.dto.EventRequest;
 import com.akarengin.pulseforge.ingestion.dto.EventResponse;
 import com.akarengin.pulseforge.ingestion.entity.Event;
@@ -25,118 +29,138 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(EventIngestionController.class)
+@ActiveProfiles("test")
 @AutoConfigureMockMvc(addFilters = false)
 class EventIngestionControllerTest {
 
-    @Autowired
-    private MockMvc mockMvc;
+        @Autowired
+        private MockMvc mockMvc;
 
-    private final ObjectMapper objectMapper = new ObjectMapper();
+        private final ObjectMapper objectMapper = new ObjectMapper();
 
-    @MockitoBean
-    private EventQueryService eventQueryService;
+        @MockitoBean
+        private EventQueryService eventQueryService;
 
-    @MockitoBean
-    private EventPublisher eventPublisher;
+        @MockitoBean
+        private EventPublisher eventPublisher;
 
-    @MockitoBean
-    private EventMapper eventMapper;
+        @MockitoBean
+        private EventMapper eventMapper;
 
-    @Test
-    void createEvent_returns202AndPublishesMessage() throws Exception {
-        var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        var request = new EventRequest("user_login", Map.of("userId", 123));
+        // Security filter dependencies
+        @MockitoBean
+        private JwtService jwtService;
 
-        mockMvc.perform(
-                post("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isAccepted());
+        @MockitoBean
+        private JwtUserLookup jwtUserLookup;
 
-        verify(eventPublisher).publishEvent(argThat(eventMessage ->
-                eventMessage.workspaceId().equals(workspaceId)
-                        && eventMessage.projectId().equals(projectId)
-                        && eventMessage.type().equals("user_login")
-                        && eventMessage.payload().equals(Map.of("userId", 123))));
-    }
+        @MockitoBean
+        private ApiKeyValidator apiKeyValidator;
 
-    @Test
-    void createEvent_withBlankType_returns400() throws Exception {
-        var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        var requestJson = """
-                {
-                  "type": "",
-                  "payload": {}
-                }
-                """;
+        @MockitoBean
+        private SecurityErrorWriter securityErrorWriter;
 
-        mockMvc.perform(
-                post("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(requestJson))
-                .andExpect(status().isBadRequest());
-    }
+        @Test
+        void createEvent_returns202AndPublishesMessage() throws Exception {
+                var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+                var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+                var request = new EventRequest("user_login", Map.of("userId", 123), "random_uuid");
 
-    @Test
-    void getEvents_returns200AndList() throws Exception {
-        var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        var e1 = Event.builder().id(UUID.fromString("00000000-0000-0000-0000-000000000001")).type("a").payload(Map.of())
-                .timestamp(Instant.parse("2026-01-01T00:00:00Z")).build();
-        var e2 = Event.builder().id(UUID.fromString("00000000-0000-0000-0000-000000000002")).type("b").payload(Map.of())
-                .timestamp(Instant.parse("2026-01-01T00:00:00Z")).build();
+                mockMvc.perform(
+                                post("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(objectMapper.writeValueAsString(request)))
+                                .andExpect(status().isAccepted());
 
-        var resp1 = new EventResponse(
-                        UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                        workspaceId,
-                        projectId,
-                        "a",
-                        Map.of(),
-                        Instant.parse("2026-01-01T00:00:00Z"));
-        var resp2 = new EventResponse(
-                        UUID.fromString("00000000-0000-0000-0000-000000000002"),
-                        workspaceId,
-                        projectId,
-                        "b",
-                        Map.of(),
-                        Instant.parse("2026-01-01T00:00:00Z"));
-        
-        when(eventQueryService.getEventsByWorkspaceAndProject(workspaceId, projectId)).thenReturn(List.of(e1, e2));
-        when(eventMapper.toResponseList(any())).thenReturn(List.of(resp1, resp2));
+                verify(eventPublisher)
+                                .publishEvent(argThat(eventMessage -> eventMessage.workspaceId().equals(workspaceId)
+                                                && eventMessage.projectId().equals(projectId)
+                                                && eventMessage.type().equals("user_login")
+                                                && eventMessage.payload().equals(Map.of("userId", 123))));
+        }
 
-        mockMvc.perform(get("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(e1.getId().toString()))
-                .andExpect(jsonPath("$[1].id").value(e2.getId().toString()));
-    }
+        @Test
+        void createEvent_withBlankType_returns400() throws Exception {
+                var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+                var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+                var requestJson = """
+                                {
+                                  "type": "",
+                                  "payload": {}
+                                }
+                                """;
 
-    @Test
-    void getEventsByType_returns200AndList() throws Exception {
-        var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
-        var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
-        var e = Event.builder().id(UUID.fromString("00000000-0000-0000-0000-000000000001")).type("user_login")
-                .payload(Map.of()).timestamp(Instant.parse("2026-01-01T00:00:00Z")).build();
+                mockMvc.perform(
+                                post("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events")
+                                                .contentType(MediaType.APPLICATION_JSON)
+                                                .content(requestJson))
+                                .andExpect(status().isBadRequest());
+        }
 
-        var resp1 = new EventResponse(
-                        UUID.fromString("00000000-0000-0000-0000-000000000001"),
-                        workspaceId,
-                        projectId,
-                        "user_login",
-                        Map.of(),
-                        Instant.parse("2026-01-01T00:00:00Z"));
+        @Test
+        void getEvents_returns200AndList() throws Exception {
+                var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+                var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+                var e1 = Event.builder().id(UUID.fromString("00000000-0000-0000-0000-000000000001")).type("a")
+                                .payload(Map.of())
+                                .timestamp(Instant.parse("2026-01-01T00:00:00Z")).build();
+                var e2 = Event.builder().id(UUID.fromString("00000000-0000-0000-0000-000000000002")).type("b")
+                                .payload(Map.of())
+                                .timestamp(Instant.parse("2026-01-01T00:00:00Z")).build();
 
-        when(eventQueryService.getEventsByWorkspaceAndProjectAndType(workspaceId, projectId, "user_login")).thenReturn(List.of(e));
-        when(eventMapper.toResponseList(any())).thenReturn(List.of(resp1));
+                var resp1 = new EventResponse(
+                                UUID.fromString("00000000-0000-0000-0000-000000000001"),
+                                workspaceId,
+                                projectId,
+                                "a",
+                                Map.of(),
+                                Instant.parse("2026-01-01T00:00:00Z"));
+                var resp2 = new EventResponse(
+                                UUID.fromString("00000000-0000-0000-0000-000000000002"),
+                                workspaceId,
+                                projectId,
+                                "b",
+                                Map.of(),
+                                Instant.parse("2026-01-01T00:00:00Z"));
 
-        mockMvc.perform(get("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events").param("type", "user_login"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].id").value(e.getId().toString()))
-                .andExpect(jsonPath("$[0].type").value("user_login"));
-    }
+                when(eventQueryService.getEventsByWorkspaceAndProject(workspaceId, projectId))
+                                .thenReturn(List.of(e1, e2));
+                when(eventMapper.toResponseList(any())).thenReturn(List.of(resp1, resp2));
+
+                mockMvc.perform(get("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$[0].id").value(e1.getId().toString()))
+                                .andExpect(jsonPath("$[1].id").value(e2.getId().toString()));
+        }
+
+        @Test
+        void getEventsByType_returns200AndList() throws Exception {
+                var workspaceId = UUID.fromString("00000000-0000-0000-0000-000000000001");
+                var projectId = UUID.fromString("00000000-0000-0000-0000-000000000002");
+                var e = Event.builder().id(UUID.fromString("00000000-0000-0000-0000-000000000001")).type("user_login")
+                                .payload(Map.of()).timestamp(Instant.parse("2026-01-01T00:00:00Z")).build();
+
+                var resp1 = new EventResponse(
+                                UUID.fromString("00000000-0000-0000-0000-000000000001"),
+                                workspaceId,
+                                projectId,
+                                "user_login",
+                                Map.of(),
+                                Instant.parse("2026-01-01T00:00:00Z"));
+
+                when(eventQueryService.getEventsByWorkspaceAndProjectAndType(workspaceId, projectId, "user_login"))
+                                .thenReturn(List.of(e));
+                when(eventMapper.toResponseList(any())).thenReturn(List.of(resp1));
+
+                mockMvc.perform(get("/api/workspaces/" + workspaceId + "/projects/" + projectId + "/events")
+                                .param("type", "user_login"))
+                                .andExpect(status().isOk())
+                                .andExpect(jsonPath("$[0].id").value(e.getId().toString()))
+                                .andExpect(jsonPath("$[0].type").value("user_login"));
+        }
 }
