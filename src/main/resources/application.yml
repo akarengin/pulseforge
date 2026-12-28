@@ -43,6 +43,8 @@ spring:
           min-idle: 2
 
   rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
     host: localhost
     port: 5672
     username: pulseforge

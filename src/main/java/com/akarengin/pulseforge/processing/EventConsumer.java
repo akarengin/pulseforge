@@ -24,17 +24,17 @@ public class EventConsumer {
 
     @RabbitListener(queues = RabbitConfig.EVENTS_QUEUE)
     public void consumeEvent(EventMessage eventMessage, Message message, Channel channel)
-        throws IOException {
+            throws IOException {
 
         try {
             log.info("Consuming event: workspaceId={}, projectId={}, type={}",
-                eventMessage.workspaceId(), eventMessage.projectId(), eventMessage.type());
+                    eventMessage.workspaceId(), eventMessage.projectId(), eventMessage.type());
 
             EventRequest eventRequest = new EventRequest(eventMessage.type(),
-                eventMessage.payload(), eventMessage.idempotencyKey());
+                    eventMessage.payload(), eventMessage.idempotencyKey());
 
             eventPersistenceService.persist(eventMessage.workspaceId(), eventMessage.projectId(),
-                eventRequest);
+                    eventRequest);
 
             // Manual ACK - acknowledge successful processing
             channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
@@ -43,7 +43,8 @@ public class EventConsumer {
 
         } catch (DataIntegrityViolationException e) {
             if (isIdempotencyDuplicate(e)) {
-                log.warn("Duplicate event detected (redelivery): {}, ACKing without requeue", eventMessage.idempotencyKey());
+                log.warn("Duplicate event detected (redelivery): {}, ACKing without requeue",
+                        eventMessage.idempotencyKey());
                 channel.basicAck(message.getMessageProperties().getDeliveryTag(), false);
             } else {
                 log.error("Event integrity violation: {}", eventMessage, e);

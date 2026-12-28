@@ -36,9 +36,10 @@ public class EventIngestionController {
     @PostMapping
     @PreAuthorize("@projectAuthorizationService.canIngestEvents(#workspaceId, #projectId, principal)")
     public ResponseEntity<EventResponse> createEvent(@PathVariable UUID workspaceId,
-                                             @PathVariable UUID projectId,
-                                             @Valid @RequestBody EventRequest request) throws ResponseStatusException {
-        EventMessage eventMessage = new EventMessage(request.type(), request.payload(), workspaceId, projectId, request.idempotencyKey());
+            @PathVariable UUID projectId,
+            @Valid @RequestBody EventRequest request) throws ResponseStatusException {
+        EventMessage eventMessage = new EventMessage(request.type(), request.payload(), workspaceId, projectId,
+                request.idempotencyKey());
         eventPublisher.publishEvent(eventMessage);
         return ResponseEntity.accepted().build();
     }
@@ -46,7 +47,7 @@ public class EventIngestionController {
     @GetMapping
     @PreAuthorize("@projectAuthorizationService.canReadEvents(#workspaceId, #projectId, principal)")
     public ResponseEntity<List<EventResponse>> getEvents(@PathVariable UUID workspaceId,
-                                                 @PathVariable UUID projectId) {
+            @PathVariable UUID projectId) {
         List<Event> events = eventQueryService.getEventsByWorkspaceAndProject(workspaceId, projectId);
         return ResponseEntity.ok(eventMapper.toResponseList(events));
     }
@@ -54,8 +55,8 @@ public class EventIngestionController {
     @GetMapping(params = "type")
     @PreAuthorize("@projectAuthorizationService.canReadEvents(#workspaceId, #projectId, principal)")
     public ResponseEntity<List<EventResponse>> getEventsByType(@PathVariable UUID workspaceId,
-                                                       @PathVariable UUID projectId,
-                                                       @RequestParam String type) {
+            @PathVariable UUID projectId,
+            @RequestParam String type) {
         List<Event> events = eventQueryService.getEventsByWorkspaceAndProjectAndType(workspaceId, projectId, type);
         return ResponseEntity.ok(eventMapper.toResponseList(events));
     }

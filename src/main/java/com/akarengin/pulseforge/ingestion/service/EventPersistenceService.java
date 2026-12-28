@@ -1,6 +1,5 @@
 package com.akarengin.pulseforge.ingestion.service;
 
-
 import com.akarengin.pulseforge.common.exception.ResourceNotFoundException;
 import com.akarengin.pulseforge.ingestion.dto.EventRequest;
 import com.akarengin.pulseforge.ingestion.entity.Event;
@@ -31,7 +30,7 @@ public class EventPersistenceService {
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Event persist(UUID workspaceId, UUID projectId, EventRequest request) throws IOException {
         Workspace workspace = workspaceService.getWorkspaceById(workspaceId)
-            .orElseThrow(() -> new ResourceNotFoundException("Workspace not found for ID " + workspaceId));
+                .orElseThrow(() -> new ResourceNotFoundException("Workspace not found for ID " + workspaceId));
 
         Project project = projectService.getProject(workspaceId, projectId);
 

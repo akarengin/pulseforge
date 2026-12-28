@@ -49,12 +49,11 @@ class EventConsumerTest {
         long deliveryTag = 1L;
 
         EventMessage eventMessage = new EventMessage(
-            "user_login",
-            Map.of("userId", 123),
-            workspaceId,
-            projectId,
-            "dedup-key-1"
-        );
+                "user_login",
+                Map.of("userId", 123),
+                workspaceId,
+                projectId,
+                "dedup-key-1");
 
         when(message.getMessageProperties()).thenReturn(messageProperties);
         when(messageProperties.getDeliveryTag()).thenReturn(deliveryTag);
@@ -75,19 +74,18 @@ class EventConsumerTest {
         long deliveryTag = 2L;
 
         EventMessage eventMessage = new EventMessage(
-            "deploy",
-            Map.of("service", "api"),
-            workspaceId,
-            projectId,
-            "dedup-key-2"
-        );
+                "deploy",
+                Map.of("service", "api"),
+                workspaceId,
+                projectId,
+                "dedup-key-2");
 
         when(message.getMessageProperties()).thenReturn(messageProperties);
         when(messageProperties.getDeliveryTag()).thenReturn(deliveryTag);
 
         // Mock exception during processing
         when(eventPersistenceService.persist(eq(workspaceId), eq(projectId), any()))
-            .thenThrow(new RuntimeException("Database connection failed"));
+                .thenThrow(new RuntimeException("Database connection failed"));
 
         // Act
         eventConsumer.consumeEvent(eventMessage, message, channel);
@@ -104,19 +102,18 @@ class EventConsumerTest {
         long deliveryTag = 3L;
 
         EventMessage eventMessage = new EventMessage(
-            "error_event",
-            Map.of("level", "critical"),
-            workspaceId,
-            projectId,
-            "dedup-key-3"
-        );
+                "error_event",
+                Map.of("level", "critical"),
+                workspaceId,
+                projectId,
+                "dedup-key-3");
 
         when(message.getMessageProperties()).thenReturn(messageProperties);
         when(messageProperties.getDeliveryTag()).thenReturn(deliveryTag);
 
         // Mock IO exception during ACK
         when(eventPersistenceService.persist(eq(workspaceId), eq(projectId), any()))
-            .thenThrow(new RuntimeException("Channel closed unexpectedly"));
+                .thenThrow(new RuntimeException("Channel closed unexpectedly"));
 
         // Act
         eventConsumer.consumeEvent(eventMessage, message, channel);
@@ -157,7 +154,7 @@ class EventConsumerTest {
 
     private static DataIntegrityViolationException integrityViolation(String sqlState, String constraintName) {
         var violation = new ConstraintViolationException(
-            "Constraint violation", new SQLException("Database error", sqlState), constraintName);
+                "Constraint violation", new SQLException("Database error", sqlState), constraintName);
         return new DataIntegrityViolationException("Persistence failed", new RuntimeException(violation));
     }
 
@@ -167,7 +164,7 @@ class EventConsumerTest {
         UUID projectId = UUID.randomUUID();
         long deliveryTag = 4L;
         EventMessage eventMessage = new EventMessage(
-            "test", Map.of("value", 1), workspaceId, projectId, "dedup-key-4");
+                "test", Map.of("value", 1), workspaceId, projectId, "dedup-key-4");
 
         when(message.getMessageProperties()).thenReturn(messageProperties);
         when(messageProperties.getDeliveryTag()).thenReturn(deliveryTag);
@@ -184,5 +181,3 @@ class EventConsumerTest {
         }
     }
 }
-
-
