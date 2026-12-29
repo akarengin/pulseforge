@@ -16,6 +16,7 @@ import com.akarengin.pulseforge.common.security.SecurityErrorWriter;
 import com.akarengin.pulseforge.ingestion.dto.EventRequest;
 import com.akarengin.pulseforge.ingestion.dto.EventResponse;
 import com.akarengin.pulseforge.ingestion.entity.Event;
+import com.akarengin.pulseforge.ingestion.exception.PublishUnavailableException;
 import com.akarengin.pulseforge.ingestion.mapper.EventMapper;
 import com.akarengin.pulseforge.ingestion.service.EventPublisher;
 import com.akarengin.pulseforge.ingestion.service.PublishUnavailableException;

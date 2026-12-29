@@ -5,6 +5,8 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 import com.akarengin.pulseforge.ingestion.dto.EventMessage;
+import com.akarengin.pulseforge.ingestion.exception.PublishUnavailableException;
+
 import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -17,7 +19,8 @@ import org.springframework.amqp.rabbit.core.RabbitTemplate;
 class EventPublishConfirmationServiceTest {
     private final RabbitTemplate rabbit = mock(RabbitTemplate.class);
     private final EventPublishConfirmationService service = new EventPublishConfirmationService(rabbit, 20);
-    private final EventMessage message = new EventMessage("click", Map.of(), UUID.randomUUID(), UUID.randomUUID(), "key");
+    private final EventMessage message = new EventMessage("click", Map.of(), UUID.randomUUID(), UUID.randomUUID(),
+            "key");
 
     private void respond(boolean ack, boolean returned) {
         doAnswer(invocation -> {
@@ -75,6 +78,7 @@ class EventPublishConfirmationServiceTest {
     private void assertFailure(PublishUnavailableException.Outcome outcome) {
         assertThatThrownBy(() -> service.publishAndConfirm(message))
                 .isInstanceOfSatisfying(PublishUnavailableException.class,
-                        exception -> org.assertj.core.api.Assertions.assertThat(exception.outcome()).isEqualTo(outcome));
+                        exception -> org.assertj.core.api.Assertions.assertThat(exception.outcome())
+                                .isEqualTo(outcome));
     }
 }

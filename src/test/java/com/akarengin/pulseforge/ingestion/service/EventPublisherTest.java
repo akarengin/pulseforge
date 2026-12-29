@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.akarengin.pulseforge.common.exception.ResourceNotFoundException;
 import com.akarengin.pulseforge.ingestion.dto.EventMessage;
+import com.akarengin.pulseforge.ingestion.exception.PublishUnavailableException;
 import com.akarengin.pulseforge.project.service.ProjectService;
 import java.util.Map;
 import java.util.UUID;

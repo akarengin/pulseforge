@@ -1,6 +1,7 @@
 package com.akarengin.pulseforge.ingestion.service;
 
 import com.akarengin.pulseforge.ingestion.dto.EventMessage;
+import com.akarengin.pulseforge.ingestion.exception.PublishUnavailableException;
 import com.akarengin.pulseforge.ingestion.config.RabbitConfig;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
