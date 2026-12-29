@@ -19,6 +19,7 @@ import com.akarengin.pulseforge.ingestion.entity.Event;
 import com.akarengin.pulseforge.ingestion.exception.PublishUnavailableException;
 import com.akarengin.pulseforge.ingestion.mapper.EventMapper;
 import com.akarengin.pulseforge.ingestion.service.EventPublisher;
+import com.akarengin.pulseforge.ingestion.service.PublishUnavailableException;
 import com.akarengin.pulseforge.ingestion.service.EventQueryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
