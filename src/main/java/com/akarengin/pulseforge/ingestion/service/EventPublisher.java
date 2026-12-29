@@ -1,6 +1,7 @@
 package com.akarengin.pulseforge.ingestion.service;
 
 import com.akarengin.pulseforge.ingestion.dto.EventMessage;
+import com.akarengin.pulseforge.ingestion.exception.PublishUnavailableException;
 import com.akarengin.pulseforge.project.service.ProjectService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,7 +46,8 @@ public class EventPublisher {
             return;
         }
         if (duplicatePending) {
-            throw new PublishUnavailableException("Publish is still pending", PublishUnavailableException.Outcome.UNKNOWN);
+            throw new PublishUnavailableException("Publish is still pending",
+                    PublishUnavailableException.Outcome.UNKNOWN);
         }
 
         try {

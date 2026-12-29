@@ -1,4 +1,4 @@
-package com.akarengin.pulseforge.ingestion.service;
+package com.akarengin.pulseforge.ingestion.exception;
 
 public class PublishUnavailableException extends RuntimeException {
 

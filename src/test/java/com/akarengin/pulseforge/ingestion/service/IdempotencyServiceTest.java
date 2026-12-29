@@ -53,6 +53,7 @@ class IdempotencyServiceTest {
         UUID workspaceId = UUID.randomUUID();
         String key = "idempotency:" + workspaceId + ":event-1";
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        // This simulates Redis failing once, then recovering on retry.
         when(valueOperations.setIfPresent(key, "confirmed", Duration.ofHours(1)))
                 .thenThrow(new RuntimeException("Redis unavailable"))
                 .thenReturn(true);

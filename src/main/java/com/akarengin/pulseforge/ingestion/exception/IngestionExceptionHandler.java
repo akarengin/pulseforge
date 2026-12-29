@@ -1,7 +1,7 @@
 package com.akarengin.pulseforge.ingestion.exception;
 
 import com.akarengin.pulseforge.ingestion.controller.EventIngestionController;
-import com.akarengin.pulseforge.ingestion.service.PublishUnavailableException;
+
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
